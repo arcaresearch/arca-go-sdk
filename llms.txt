@@ -66,6 +66,7 @@ Import path is `github.com/arcaresearch/arca-go-sdk`; the package name is `arca`
 - Every method takes a `context.Context` as its first argument.
 - Money/amount values are decimal strings ("50", "0.01").
 - Coin ids are canonical `{exchange}:{id}` ("hl:0:BTC", "hl:1:TSLA"), case-sensitive.
+- GLL (ATLAS) ids are two segments ending in a number: "gllt:3" on testnet, "gll:4294967297" on mainnet. The mainnet number is unsigned 64-bit: keep ids as strings and never parse the number. `IsCanonicalMarketID(id)` checks the shape of any id. `Market.Index` is 0 for mainnet GLL markets and is never an identifier.
 - Market-data timestamps are Unix epoch ms; all others are RFC3339 UTC strings.
 - Errors are typed; use errors.As. Base type: *arca.ArcaError (has Code, Message, ErrorID).
   Typed: *ValidationError, *UnauthorizedError, *ForbiddenError, *NotFoundError, *ConflictError,
