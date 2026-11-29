@@ -1109,15 +1109,22 @@ type FundingV9WalletTotals struct {
 // (OwnerAddress, ArcaPath); the Cash wallet that supersedes it carries the
 // same pair with its BoundaryID set.
 type FundingV9WalletSnapshot struct {
-	Accounting   *FundingV9WalletAccounting      `json:"accounting,omitempty"`
-	CashTarget   FundingV9WalletEndpoint         `json:"cashTarget"`
-	CashAccount  *FundingV9WalletCashAccount     `json:"cashAccount,omitempty"`
-	Schema       int                             `json:"schema"`
-	RealmID      string                          `json:"realmId"`
-	OwnerAddress string                          `json:"ownerAddress"`
-	ArcaPath     string                          `json:"arcaPath"`
-	BoundaryID   string                          `json:"boundaryId"`
-	Cash         CashV9WalletAccount             `json:"cash"`
+	Accounting   *FundingV9WalletAccounting  `json:"accounting,omitempty"`
+	CashTarget   FundingV9WalletEndpoint     `json:"cashTarget"`
+	CashAccount  *FundingV9WalletCashAccount `json:"cashAccount,omitempty"`
+	Schema       int                         `json:"schema"`
+	RealmID      string                      `json:"realmId"`
+	OwnerAddress string                      `json:"ownerAddress"`
+	ArcaPath     string                      `json:"arcaPath"`
+	BoundaryID   string                      `json:"boundaryId"`
+	Cash         CashV9WalletAccount         `json:"cash"`
+	// CashBalances lists both Cash balances with their currencies, the
+	// HyperEVM one (USDC) first and the Zero-side one (USDT) second. Atlas is
+	// the Zero side: the owner's ATLAS wallet and its trading accounts. Both
+	// are absent for an owner with no ATLAS wallet (wallet_atlas.go). No USDT
+	// figure is ever part of Totals or Accounting.
+	CashBalances []FundingV9WalletCashBalance    `json:"cashBalances,omitempty"`
+	Atlas        *FundingV9WalletAtlas           `json:"atlas,omitempty"`
 	Accounts     []FundingV9WalletTradingAccount `json:"accounts"`
 	Moving       []FundingV9WalletMoving         `json:"moving"`
 	Operations   []FundingV9WalletOperation      `json:"operations"`

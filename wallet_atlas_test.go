@@ -1,0 +1,146 @@
+package arca
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+)
+
+// The wallet-atlas fixtures are composed by the server's own WalletSnapshot
+// (sdk/testdata/wallet-atlas/regenerate.sh) and shared with the TypeScript,
+// Swift and Kotlin SDKs.
+const walletAtlasFixtures = "../testdata/wallet-atlas"
+
+func loadWalletAtlasFixture(t *testing.T, name string) (FundingV9WalletSnapshot, []byte) {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(walletAtlasFixtures, name+".json"))
+	if err != nil {
+		t.Skipf("fixtures not present: %v", err)
+	}
+	var s FundingV9WalletSnapshot
+	if err := json.Unmarshal(raw, &s); err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	return s, raw
+}
+
+// A server that sends neither member (every owner while ATLAS is off) gives
+// the same snapshot as before, and it re-encodes without them.
+func TestWalletSnapshotWithoutAtlasDecodesAsBefore(t *testing.T) {
+	without, _ := loadWalletAtlasFixture(t, "00-without-atlas")
+	if without.CashBalances != nil || without.Atlas != nil {
+		t.Fatalf("a snapshot without the Zero side gained one: %+v %+v", without.CashBalances, without.Atlas)
+	}
+	raw, err := json.Marshal(without)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), `"atlas"`) || strings.Contains(string(raw), `"cashBalances"`) {
+		t.Fatalf("re-encoding added the new members: %s", raw)
+	}
+	// Every older frame the SDK is tested on decodes with neither member.
+	entries, err := os.ReadDir(walletMoneyFixtures)
+	if err != nil {
+		t.Skipf("fixtures not present: %v", err)
+	}
+	for _, e := range entries {
+		if !strings.HasSuffix(e.Name(), ".json") {
+			continue
+		}
+		s := loadWalletMoneyFixture(t, strings.TrimSuffix(e.Name(), ".json"))
+		if s.CashBalances != nil || s.Atlas != nil {
+			t.Fatalf("%s gained a Zero side", e.Name())
+		}
+	}
+}
+
+// The Zero side is additive: everything else in the snapshot, the USDC
+// totals included, is what the same wallet shows without it.
+func TestWalletSnapshotZeroSideLeavesTheRestUnchanged(t *testing.T) {
+	without, _ := loadWalletAtlasFixture(t, "00-without-atlas")
+	with, _ := loadWalletAtlasFixture(t, "01-atlas-current")
+	with.CashBalances, with.Atlas = nil, nil
+	if !reflect.DeepEqual(without, with) {
+		t.Fatalf("the Zero side changed the rest of the snapshot:\nwithout %+v\nwith    %+v", without, with)
+	}
+}
+
+func TestWalletSnapshotDecodesBothCashBalancesAndTheAtlasBlock(t *testing.T) {
+	s, _ := loadWalletAtlasFixture(t, "01-atlas-current")
+	if len(s.CashBalances) != 2 {
+		t.Fatalf("cashBalances: %+v", s.CashBalances)
+	}
+	usdc, usdt := s.CashBalances[0], s.CashBalances[1]
+	if usdc.Side != FundingV9CashSideHyperEVM || usdc.Currency != "USDC" || usdc.AmountMicro != s.Cash.Balances.ConfirmedMicro || usdc.AsOf != "" || usdc.StaleAt != "" {
+		t.Fatalf("hyperevm Cash: %+v", usdc)
+	}
+	if usdt.Side != FundingV9CashSideZero || usdt.Currency != "USDT" || usdt.Venue != "gll" || usdt.Address != "0xaa" || usdt.State != "active" ||
+		usdt.AmountMicro != "125000000" || usdt.AvailableMicro != "125000000" || !usdt.Current ||
+		usdt.AsOf != "2026-11-29T20:15:03.123000Z" || usdt.ReadAt != "2026-11-29T20:15:04.123000Z" || usdt.StaleAt != "2026-11-29T20:16:03.123000Z" {
+		t.Fatalf("zero-side Cash: %+v", usdt)
+	}
+	// The two Cash balances are never added: the USDC total is the USDC Cash alone.
+	if s.Totals.CashMicro != usdc.AmountMicro {
+		t.Fatalf("USDT reached the USDC totals: %+v", s.Totals)
+	}
+	a := s.Atlas
+	if a == nil || a.Venue != "gll" || a.Currency != "USDT" || a.ReadAt != usdt.ReadAt || a.StaleAt != usdt.StaleAt {
+		t.Fatalf("atlas block: %+v", a)
+	}
+	if a.Wallet.Address != "0xaa" || a.Wallet.State != "active" || !a.Wallet.TermsCurrent || a.Wallet.CashKeys != "owner_only" || a.Wallet.BlockedBy == nil {
+		t.Fatalf("atlas wallet: %+v", a.Wallet)
+	}
+	if len(a.Accounts) != 3 {
+		t.Fatalf("accounts: %+v", a.Accounts)
+	}
+	open, pending, aside := a.Accounts[0], a.Accounts[1], a.Accounts[2]
+	if open.AccountAddress != "0xb1" || open.AgentAddress != "0xc1" || open.State != "open" || open.Delegation != "bound" ||
+		open.Balances == nil || open.Balances.EquityMicro != "41500000" || open.AsOf != usdt.AsOf || !open.Current || open.Labels["name"] != "ATLAS 1" {
+		t.Fatalf("open account: %+v", open)
+	}
+	if pending.State != "awaiting_account" || pending.AccountAddress != "" || pending.AgentAddress != "" || pending.Balances != nil || pending.Labels != nil {
+		t.Fatalf("account awaiting the venue: %+v", pending)
+	}
+	if aside.State != "set_aside" || aside.AccountAddress != "0xb3" || aside.SetAsideAt == "" {
+		t.Fatalf("set-aside account: %+v", aside)
+	}
+	if a.Slots != (FundingV9WalletAtlasSlots{Limit: 10, InUse: 2, SetAside: 1}) {
+		t.Fatalf("slots: %+v", a.Slots)
+	}
+	if a.Totals != (FundingV9WalletAtlasTotals{CashMicro: "125000000", TradingMicro: "41500000", TotalMicro: "166500000", Complete: true, Current: true}) {
+		t.Fatalf("atlas totals: %+v", a.Totals)
+	}
+}
+
+// A reading composed after staleAt is served with every figure not current.
+// A client holding a current one past staleAt decides the same with its own
+// clock: the times parse as RFC 3339.
+func TestWalletSnapshotStaleZeroSide(t *testing.T) {
+	s, _ := loadWalletAtlasFixture(t, "02-atlas-stale")
+	usdt := s.CashBalances[1]
+	if usdt.Current || usdt.AmountMicro != "125000000" || s.Atlas.Totals.Current || !s.Atlas.Totals.Complete || s.Atlas.Accounts[0].Current {
+		t.Fatalf("a stale reading was presented as current or dropped: %+v %+v", usdt, s.Atlas.Totals)
+	}
+	current, _ := loadWalletAtlasFixture(t, "01-atlas-current")
+	staleAt, err := time.Parse(time.RFC3339Nano, current.CashBalances[1].StaleAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	readAt, _ := time.Parse(time.RFC3339Nano, current.Atlas.ReadAt)
+	composed, _ := time.Parse(time.RFC3339Nano, current.ComposedAt)
+	if !composed.Before(staleAt) || !readAt.Before(staleAt) {
+		t.Fatalf("composedAt %s readAt %s staleAt %s", composed, readAt, staleAt)
+	}
+}
+
+// An owner with no HyperEVM Cash yet carries the Zero side too.
+func TestWalletSnapshotPreCashWalletWithZeroSide(t *testing.T) {
+	s, _ := loadWalletAtlasFixture(t, "03-pre-cash-atlas")
+	if s.BoundaryID != "" || len(s.CashBalances) != 2 || s.CashBalances[0].AmountMicro != "0" || s.CashBalances[1].AmountMicro != "125000000" || s.Atlas == nil {
+		t.Fatalf("pre-Cash wallet: %+v %+v", s.CashBalances, s.Atlas)
+	}
+}
