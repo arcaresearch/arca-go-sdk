@@ -163,7 +163,7 @@ func TestFundingV9CrossingMoveRequestFromQuote(t *testing.T) {
 
 // The first crossing into ATLAS carries a setup with two actions, in order:
 // the kernel's create_account and the crossing venue's crossing_consent
-// (atlas-moves.md revision 4, e317462c4). Both round-trip, in order, and
+// (atlas-moves.md revision 6, 6bc3c49c7: the consent carries lastResort). Both round-trip, in order, and
 // are answered in one signatures array.
 func TestFundingV9CrossingSetupCarriesTwoActions(t *testing.T) {
 	var setup FundingV9Proposal
@@ -182,5 +182,5 @@ func TestFundingV9CrossingSetupCarriesTwoActions(t *testing.T) {
 
 const crossingSetupActionsJSON = `[
     {"id":"create_account","typedData":{"primaryType":"CreateAccount","domain":{"name":"ArcaKernel","version":"9","chainId":"999"},"message":{"venue":"0xvenue"}}},
-    {"id":"crossing_consent","typedData":{"primaryType":"CrossingAccount","domain":{"name":"AtlasCrossingVenue","version":"1","chainId":"999","verifyingContract":"0xvenue"},"message":{"owner":"0xowner","atlasRecipient":"0xatlas","polygonForwarder":"0xfwd","deadline":"1796001900"}}}
+    {"id":"crossing_consent","typedData":{"primaryType":"CrossingAccount","domain":{"name":"AtlasCrossingVenue","version":"1","chainId":"999","verifyingContract":"0xvenue"},"message":{"owner":"0xowner","atlasRecipient":"0xatlas","polygonForwarder":"0xfwd","lastResort":"If funds can neither reach ATLAS nor return to Cash, they are paid to this ATLAS address on Polygon, which must be a plain key account.","deadline":"1796001900"}}}
   ]`
