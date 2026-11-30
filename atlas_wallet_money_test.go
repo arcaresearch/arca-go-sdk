@@ -142,3 +142,67 @@ func TestAtlasWalletMoneyAnUnprovenSourceDoesNotBlankTheTotal(t *testing.T) {
 		t.Fatalf("deposit gap: total %s cash %s", moneyStr(gap.Total.SettledMicro), moneyStr(gap.Cash.SettledMicro))
 	}
 }
+
+// Review finding, 2026-11-30: the money frame read in-flight legs only from
+// moving and operations, never from AtlasOperations, so an ATLAS move showed
+// nothing arriving or departing; predictions could not name an ATLAS end and
+// were never retired by the frame; change was never set on an ATLAS account.
+func TestAtlasWalletMoneyShowsAnAtlasMoveInFlight(t *testing.T) {
+	r, _ := loadWalletAtlasFixture(t, "08-atlas-move-reserved")
+	reserved := ComposeWalletMoney(r, ComposeWalletMoneyOptions{})
+	if len(reserved.Cash.Departing) != 1 || reserved.Cash.Departing[0].OperationID != "opr_atlas_move" || reserved.Cash.Departing[0].Stage != MoneyLegReserved ||
+		reserved.Cash.Departing[0].AmountMicro != "10000000" || reserved.Cash.Departing[0].Counterparty.ArcaID != "obj_open" {
+		t.Fatalf("reserved cash legs: %+v", reserved.Cash.Departing)
+	}
+	if a := reserved.Accounts["obj_open"].Arriving; len(a) != 1 || a[0].Stage != MoneyLegReserved || a[0].Counterparty.Kind != MoneyCounterpartyCash {
+		t.Fatalf("reserved account legs: %+v", a)
+	}
+	if len(reserved.Total.Arriving)+len(reserved.Total.Departing) != 0 {
+		t.Fatalf("an ATLAS move inside the wallet reached the total: %+v", reserved.Total)
+	}
+	b, _ := loadWalletAtlasFixture(t, "09-atlas-move-booked")
+	booked := ComposeWalletMoney(b, ComposeWalletMoneyOptions{})
+	if len(booked.Cash.Departing) != 0 || len(booked.Accounts["obj_open"].Arriving) != 1 || booked.Accounts["obj_open"].Arriving[0].Stage != MoneyLegInTransit {
+		t.Fatalf("booked legs: cash %+v account %+v", booked.Cash.Departing, booked.Accounts["obj_open"].Arriving)
+	}
+	d, _ := loadWalletAtlasFixture(t, "10-atlas-move-completed")
+	done := ComposeWalletMoney(d, ComposeWalletMoneyOptions{Previous: &booked})
+	c := done.Accounts["obj_open"].Change
+	if len(done.Accounts["obj_open"].Arriving) != 0 || c == nil || c.Cause.OperationID != "opr_atlas_move" || c.OperationStatus != "succeeded" {
+		t.Fatalf("completed: legs %+v change %+v", done.Accounts["obj_open"].Arriving, c)
+	}
+}
+
+func TestAtlasWalletMoneyPredictionNamesAtlasEndsAndIsRetired(t *testing.T) {
+	prediction := MoneyPrediction{RequestID: "req-1", OperationID: "opr_atlas_move", Kind: "cash_to_trading", AmountMicro: "10000000",
+		From: FundingV9WalletEndpoint{Kind: "cash", Address: "0xaa"}, To: FundingV9WalletEndpoint{Kind: "trading", ArcaID: "obj_open"}}
+	s, _ := loadWalletAtlasFixture(t, "01-atlas-current")
+	before := ComposeWalletMoney(s, ComposeWalletMoneyOptions{Predictions: []MoneyPrediction{prediction}})
+	if len(before.Cash.Departing) != 1 || !before.Cash.Departing[0].Predicted || before.Cash.Departing[0].Counterparty.ArcaID != "obj_open" ||
+		len(before.Accounts["obj_open"].Arriving) != 1 || before.Accounts["obj_open"].Arriving[0].Counterparty.Kind != MoneyCounterpartyCash {
+		t.Fatalf("prediction: cash %+v account %+v", before.Cash.Departing, before.Accounts["obj_open"].Arriving)
+	}
+	f, _ := loadWalletAtlasFixture(t, "08-atlas-move-reserved")
+	framed := ComposeWalletMoney(f, ComposeWalletMoneyOptions{Predictions: []MoneyPrediction{prediction}})
+	if len(framed.Cash.Departing) != 1 || framed.Cash.Departing[0].Predicted {
+		t.Fatalf("a framed move kept its prediction: %+v", framed.Cash.Departing)
+	}
+}
+
+func TestAtlasWalletMoneyAttributesAnAtlasReadingChangeToTheVenue(t *testing.T) {
+	before, _ := loadWalletAtlasFixture(t, "01-atlas-current")
+	after, _ := loadWalletAtlasFixture(t, "01-atlas-current")
+	after.Watermark.Sequence++
+	accounts := append([]FundingV9WalletAtlasAccount(nil), after.Atlas.Accounts...)
+	balances := *accounts[0].Balances
+	balances.EquityMicro = "42000000"
+	accounts[0].Balances = &balances
+	atlas := *after.Atlas
+	atlas.Accounts = accounts
+	after.Atlas = &atlas
+	prev := ComposeWalletMoney(before, ComposeWalletMoneyOptions{})
+	money := ComposeWalletMoney(after, ComposeWalletMoneyOptions{Previous: &prev})
+	if c := money.Accounts["obj_open"].Change; c == nil || !c.Cause.Venue || c.DeltaMicro != "500000" {
+		t.Fatalf("change: %+v", c)
+	}
+}

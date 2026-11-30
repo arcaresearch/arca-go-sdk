@@ -132,7 +132,11 @@ type MoneyFigure struct {
 	SettledMicro *string `json:"settledMicro"`
 	// AvailableMicro is what the figure can pay out now: Cash availableMicro
 	// or an account's withdrawableMicro plus spotMicro; nil for the total and
-	// for an account with no well-formed balances.
+	// for an account with no well-formed balances. With USDTotals served,
+	// Cash's SettledMicro is both Cash balances (HyperEVM USDC plus ATLAS
+	// USDT) but its AvailableMicro stays what the HyperEVM Cash wallet can pay
+	// out, never ATLAS USDT: show it as its own line, never as a share of the
+	// figure.
 	AvailableMicro *string    `json:"availableMicro"`
 	Arriving       []MoneyLeg `json:"arriving"`
 	Departing      []MoneyLeg `json:"departing"`
@@ -452,6 +456,10 @@ func ComposeWalletMoney(snapshot FundingV9WalletSnapshot, opts ComposeWalletMone
 			framed[op.RequestID] = true
 		}
 	}
+	// An ATLAS move the frame lists retires its prediction too.
+	for _, op := range snapshot.AtlasOperations {
+		framed[op.OperationID] = true
+	}
 	for _, prediction := range opts.Predictions {
 		if framed[prediction.RequestID] || (prediction.OperationID != "" && framed[prediction.OperationID]) {
 			continue
@@ -514,6 +522,9 @@ type moneyLegsByEndT struct {
 }
 
 func moneyCounterparty(endpoint FundingV9WalletEndpoint, snapshot FundingV9WalletSnapshot) MoneyCounterparty {
+	if endpoint.Kind == "cash" && moneyAtlasCashEnd(endpoint.ArcaID, endpoint.Address, snapshot) {
+		return MoneyCounterparty{Kind: MoneyCounterpartyCash}
+	}
 	if endpoint.Kind == "cash" {
 		// Only an unqualified local-prediction sentinel implies this wallet.
 		for _, identity := range [][2]string{{endpoint.BoundaryID, snapshot.BoundaryID}, {endpoint.ArcaID, snapshot.CashTarget.ArcaID}, {endpoint.ArcaPath, snapshot.CashTarget.ArcaPath}} {
@@ -529,10 +540,65 @@ func moneyCounterparty(endpoint FundingV9WalletEndpoint, snapshot FundingV9Walle
 				return MoneyCounterparty{Kind: MoneyCounterpartyAccount, ArcaID: endpoint.ArcaID, Name: account.Labels["name"]}
 			}
 		}
+		if party, ok := moneyAtlasAccount(endpoint.ArcaID, snapshot); ok {
+			return party
+		}
 		return MoneyCounterparty{Kind: MoneyCounterpartyUnknown, ArcaID: endpoint.ArcaID}
 	}
 	if endpoint.Kind == "external" || endpoint.Address != "" || (endpoint.Kind != "" && endpoint.Kind != "cash") {
 		return MoneyCounterparty{Kind: MoneyCounterpartyExternal, Address: endpoint.Address}
+	}
+	return MoneyCounterparty{Kind: MoneyCounterpartyUnknown}
+}
+
+// moneyAtlasCashEnd reports an end that is this wallet's ATLAS Cash: with
+// USDTotals, Cash on screen is both Cash balances, so it is the same figure.
+// It is named by the ATLAS wallet's address or by the Zero-side Cash object.
+func moneyAtlasCashEnd(arcaID, address string, snapshot FundingV9WalletSnapshot) bool {
+	if snapshot.USDTotals == nil || snapshot.Atlas == nil {
+		return false
+	}
+	if address != "" && strings.EqualFold(address, snapshot.Atlas.Wallet.Address) {
+		return true
+	}
+	for _, b := range snapshot.CashBalances {
+		if b.Side == FundingV9CashSideZero && arcaID != "" && b.ArcaID == arcaID {
+			return true
+		}
+	}
+	return false
+}
+
+// moneyAtlasAccount is an ATLAS trading account of the wallet as a counterparty.
+func moneyAtlasAccount(arcaID string, snapshot FundingV9WalletSnapshot) (MoneyCounterparty, bool) {
+	if snapshot.Atlas == nil || arcaID == "" {
+		return MoneyCounterparty{}, false
+	}
+	for _, a := range snapshot.Atlas.Accounts {
+		if a.ArcaID == arcaID {
+			return MoneyCounterparty{Kind: MoneyCounterpartyAccount, ArcaID: arcaID, Name: a.Labels["name"]}, true
+		}
+	}
+	return MoneyCounterparty{}, false
+}
+
+// moneyAtlasEnd is an ATLAS move's end as a counterparty: ATLAS Cash, an
+// ATLAS account by arcaId, or unknown.
+func moneyAtlasEnd(end FundingV9AtlasMoveEnd, snapshot FundingV9WalletSnapshot) MoneyCounterparty {
+	if end.Kind == "cash" {
+		if end.Address == "" || moneyAtlasCashEnd(end.ArcaID, end.Address, snapshot) {
+			return MoneyCounterparty{Kind: MoneyCounterpartyCash}
+		}
+		return MoneyCounterparty{Kind: MoneyCounterpartyExternal, Address: end.Address}
+	}
+	if end.ArcaID != "" {
+		if party, ok := moneyAtlasAccount(end.ArcaID, snapshot); ok {
+			return party
+		}
+		return MoneyCounterparty{Kind: MoneyCounterpartyUnknown, ArcaID: end.ArcaID}
+	}
+	if end.Address != "" {
+		return MoneyCounterparty{Kind: MoneyCounterpartyExternal, Address: end.Address}
 	}
 	return MoneyCounterparty{Kind: MoneyCounterpartyUnknown}
 }
@@ -599,6 +665,40 @@ func moneyLegsByEnd(snapshot FundingV9WalletSnapshot) moneyLegsByEndT {
 		}
 		if fromParty.CrossesWallet() && !toParty.CrossesWallet() {
 			out.total.arriving = append(out.total.arriving, arriving)
+		}
+	}
+	// ATLAS moves are not in moving; they are in AtlasOperations. A pending
+	// one is reserved (at both ends) until the venue books it, then
+	// in_transit toward its destination until the ledger shows both ends.
+	// Only with USDTotals, when ATLAS Cash and accounts are figures.
+	if snapshot.USDTotals != nil {
+		for _, op := range snapshot.AtlasOperations {
+			if op.Status != "pending" || op.Move == nil || op.Move.Atlas == nil || op.Move.AmountRaw == "" {
+				continue
+			}
+			a := op.Move.Atlas
+			stage := MoneyLegReserved
+			if a.BookedAt != "" {
+				stage = MoneyLegInTransit
+			}
+			fromParty, toParty := moneyAtlasEnd(a.From, snapshot), moneyAtlasEnd(a.To, snapshot)
+			departing := MoneyLeg{OperationID: op.OperationID, Kind: op.Kind, Direction: MoneyOutgoing, Stage: stage, AmountMicro: op.Move.AmountRaw, Counterparty: toParty, StartedAt: op.CreatedAt}
+			arriving := departing
+			arriving.Direction, arriving.Counterparty = MoneyIncoming, fromParty
+			if stage == MoneyLegReserved {
+				moneyPlace(departing, fromParty, &out)
+				moneyPlace(arriving, toParty, &out)
+			} else if toParty.listed() {
+				moneyPlace(arriving, toParty, &out)
+			} else {
+				moneyPlace(departing, fromParty, &out)
+			}
+			if toParty.CrossesWallet() && !fromParty.CrossesWallet() {
+				out.total.departing = append(out.total.departing, departing)
+			}
+			if fromParty.CrossesWallet() && !toParty.CrossesWallet() {
+				out.total.arriving = append(out.total.arriving, arriving)
+			}
 		}
 	}
 	return out
@@ -739,7 +839,7 @@ func moneyChange(previous *MoneyFigure, figure MoneyFigure, snapshot FundingV9Wa
 	if delta == "0" {
 		return nil
 	}
-	if account != nil && account.Balances != nil && account.Balances.Source == "hyperliquid_ws" {
+	if (account != nil && account.Balances != nil && account.Balances.Source == "hyperliquid_ws") || figure.Source == "atlas_reading" {
 		return &MoneyChange{Cause: MoneyChangeCause{Venue: true}, DeltaMicro: delta, Sequence: sequence}
 	}
 	return nil
@@ -813,6 +913,33 @@ func moneyOperationThatMoved(figure MoneyFigure, previous *MoneyFigure, snapshot
 			hits = append(hits, touched{op.OperationID, op.Kind})
 		}
 	}
+	beforeAtlas := map[string]FundingV9Operation{}
+	for _, op := range previousMoney.Snapshot.AtlasOperations {
+		beforeAtlas[op.OperationID] = op
+	}
+	for _, op := range snapshot.AtlasOperations {
+		if op.Move == nil || op.Move.Atlas == nil {
+			continue
+		}
+		touchesFigure := false
+		for _, end := range []MoneyCounterparty{moneyAtlasEnd(op.Move.Atlas.From, snapshot), moneyAtlasEnd(op.Move.Atlas.To, snapshot)} {
+			switch figure.Kind {
+			case MoneyFigureCash:
+				touchesFigure = touchesFigure || end.Kind == MoneyCounterpartyCash
+			case MoneyFigureAccount:
+				touchesFigure = touchesFigure || (end.Kind == MoneyCounterpartyAccount && end.ArcaID == figure.ArcaID)
+			case MoneyFigureTotal:
+				touchesFigure = touchesFigure || end.CrossesWallet()
+			}
+		}
+		if !touchesFigure {
+			continue
+		}
+		old, ok := beforeAtlas[op.OperationID]
+		if !ok || old.Stage != op.Stage || old.Status != op.Status || old.Move == nil || old.Move.Atlas == nil || old.Move.Atlas.BookedAt != op.Move.Atlas.BookedAt {
+			hits = append(hits, touched{op.OperationID, op.Kind})
+		}
+	}
 	cashStatus := map[string]string{}
 	if figure.Kind == MoneyFigureCash || figure.Kind == MoneyFigureTotal {
 		beforeCash := map[string]CashV9WalletOperation{}
@@ -842,6 +969,11 @@ func moneyOperationThatMoved(figure MoneyFigure, previous *MoneyFigure, snapshot
 		out.retired = &l
 	}
 	for _, op := range snapshot.Operations {
+		if op.OperationID == hits[0].id {
+			out.status = op.Status
+		}
+	}
+	for _, op := range snapshot.AtlasOperations {
 		if op.OperationID == hits[0].id {
 			out.status = op.Status
 		}
