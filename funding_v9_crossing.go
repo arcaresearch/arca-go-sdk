@@ -28,11 +28,14 @@ const (
 // would not carry the USDC back for 7 days after the deadline, so ReturnedRaw
 // USDC was paid to the user's own ATLAS wallet address on Polygon (chain 137);
 // it is in neither Cash, and the user reaches it with that wallet's key.
-// Returned, released and nothing_moved are stage failed, status failed.
+// Partial is a chunked crossing into ATLAS where some chunks arrived and the
+// rest came back or were released: ArrivedRaw and ReturnedRaw are both set.
+// Every ending but delivered is stage failed, status failed.
 const (
 	FundingV9CrossingDelivered    = "delivered"
 	FundingV9CrossingReturned     = "returned"
 	FundingV9CrossingReleased     = "released"
+	FundingV9CrossingPartial      = "partial"
 	FundingV9CrossingNothingMoved = "nothing_moved"
 )
 
@@ -121,8 +124,9 @@ type FundingV9CrossingMove struct {
 	Evidence       []FundingV9CrossingEvidence `json:"evidence"`
 	// Chunks is present only for a crossing into ATLAS carried in more than
 	// one chunk (over 25,000 USDC). The crossing's Leg is the least advanced
-	// chunk's and its ArrivedRaw the sum; with some chunks delivered and some
-	// returned, ArrivedRaw and ReturnedRaw together equal AmountInRaw.
+	// chunk's and its ArrivedRaw the sum; with some chunks delivered and the
+	// rest returned or released, the Outcome is partial and ArrivedRaw and
+	// ReturnedRaw together equal AmountInRaw.
 	Chunks []FundingV9CrossingChunk `json:"chunks,omitempty"`
 }
 
