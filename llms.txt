@@ -541,6 +541,12 @@ JWT. The SDK retries once and never persists it. Returning an error surfaces
 
 ## Chart history is already marked; `points` is a ceiling
 
+A window built from a fast clock is still served: if `to` is more than one
+bucket ahead of the server, by no more than 24 hours, the whole window moves
+back to end now and keeps its length (further ahead is 400 INVALID_PARAM).
+Points can then start before the `from` you passed, and the result's From/To
+repeat what you passed, so read each point's Timestamp.
+
 GetEquityHistory and GetPnlHistory are ONE computation — same buckets, same
 marking; P&L history is equity history minus external flows. Every bucket's
 EquityUsd is that bucket's cash valued at that bucket's own mids PLUS
