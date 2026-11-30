@@ -44,6 +44,13 @@ const (
 // From and To are the cashBalances side labels (hyperevm, zero); raw amounts
 // are micro-units of CurrencyIn. RouteMax* are empty when never read, and the
 // maximum must not be shown as current after RouteMaxStaleAt.
+//
+// Every field is on every row (moves contract revision 10): Reason is "" when
+// Allowed, and MinimumRaw, MaxRaw and LimitedBy are "" when not. A field an
+// older server omits reads as "". Reason "route_disabled" means this
+// direction is not live; each direction goes live on its own, and a quote or
+// admission in a direction that is not live is 403 V9_MOVE_ROUTE_DISABLED
+// (an *ArcaError with that Code, never a token refresh).
 type FundingV9CashRoutePreview struct {
 	Route           string `json:"route"`
 	Direction       string `json:"direction"`
@@ -52,11 +59,11 @@ type FundingV9CashRoutePreview struct {
 	CurrencyIn      string `json:"currencyIn"`
 	CurrencyOut     string `json:"currencyOut"`
 	Allowed         bool   `json:"allowed"`
-	Reason          string `json:"reason,omitempty"`
+	Reason          string `json:"reason"`
 	RequiresSetup   bool   `json:"requiresSetup"`
-	MinimumRaw      string `json:"minimumRaw,omitempty"`
-	MaxRaw          string `json:"maxRaw,omitempty"`
-	LimitedBy       string `json:"limitedBy,omitempty"`
+	MinimumRaw      string `json:"minimumRaw"`
+	MaxRaw          string `json:"maxRaw"`
+	LimitedBy       string `json:"limitedBy"`
 	RouteMaxRaw     string `json:"routeMaxRaw"`
 	RouteMaxReadAt  string `json:"routeMaxReadAt"`
 	RouteMaxStaleAt string `json:"routeMaxStaleAt"`

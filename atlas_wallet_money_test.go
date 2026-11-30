@@ -206,3 +206,39 @@ func TestAtlasWalletMoneyAttributesAnAtlasReadingChangeToTheVenue(t *testing.T) 
 		t.Fatalf("change: %+v", c)
 	}
 }
+
+// Moves contract revision 10: a crossing carried in chunks has one moving row
+// per chunk still in transit, all under the crossing's id. At one end they
+// are one leg (one id per operation and direction), of their summed amount,
+// at the least advanced chunk's stage.
+func TestAtlasWalletMoneyChunkedCrossingIsOneLegPerEnd(t *testing.T) {
+	s, _ := loadWalletAtlasFixture(t, "01-atlas-current")
+	hyperevm := FundingV9WalletEndpoint{Kind: "cash", ArcaID: s.CashTarget.ArcaID, ArcaPath: s.CashTarget.ArcaPath, BoundaryID: s.BoundaryID}
+	atlas := FundingV9WalletEndpoint{Kind: "cash", Address: s.Atlas.Wallet.Address}
+	s.Moving = append(s.Moving,
+		FundingV9WalletMoving{OperationID: "opr_crossing", Kind: "cash_to_cash", Leg: "in_transit", AmountMicro: "25000000000", From: hyperevm, To: atlas, Currency: "USDC"},
+		FundingV9WalletMoving{OperationID: "opr_crossing", Kind: "cash_to_cash", Leg: "reserved", AmountMicro: "15000000000", From: hyperevm, To: atlas, Currency: "USDC"})
+	money := ComposeWalletMoney(s, ComposeWalletMoneyOptions{})
+	var arriving, departing []MoneyLeg
+	for _, l := range money.Cash.Arriving {
+		if l.OperationID == "opr_crossing" {
+			arriving = append(arriving, l)
+		}
+	}
+	for _, l := range money.Cash.Departing {
+		if l.OperationID == "opr_crossing" {
+			departing = append(departing, l)
+		}
+	}
+	if len(arriving) != 1 || arriving[0].AmountMicro != "40000000000" || arriving[0].Stage != MoneyLegReserved {
+		t.Fatalf("arriving: %+v", arriving)
+	}
+	if len(departing) != 1 || departing[0].AmountMicro != "15000000000" || departing[0].Stage != MoneyLegReserved {
+		t.Fatalf("departing: %+v", departing)
+	}
+	for _, l := range append(money.Total.Arriving, money.Total.Departing...) {
+		if l.OperationID == "opr_crossing" {
+			t.Fatalf("a crossing between the owner's two Cash accounts reached the total: %+v", l)
+		}
+	}
+}

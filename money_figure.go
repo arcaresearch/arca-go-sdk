@@ -607,19 +607,53 @@ func moneyPlace(leg MoneyLeg, party MoneyCounterparty, legs *moneyLegsByEndT) {
 	switch party.Kind {
 	case MoneyCounterpartyCash:
 		if leg.Direction == MoneyOutgoing {
-			legs.cash.departing = append(legs.cash.departing, leg)
+			legs.cash.departing = moneyAppendLeg(legs.cash.departing, leg)
 		} else {
-			legs.cash.arriving = append(legs.cash.arriving, leg)
+			legs.cash.arriving = moneyAppendLeg(legs.cash.arriving, leg)
 		}
 	case MoneyCounterpartyAccount:
 		ends := legs.accounts[party.ArcaID]
 		if leg.Direction == MoneyOutgoing {
-			ends.departing = append(ends.departing, leg)
+			ends.departing = moneyAppendLeg(ends.departing, leg)
 		} else {
-			ends.arriving = append(ends.arriving, leg)
+			ends.arriving = moneyAppendLeg(ends.arriving, leg)
 		}
 		legs.accounts[party.ArcaID] = ends
 	}
+}
+
+// moneyStageRank orders a leg's stages from least to most advanced.
+func moneyStageRank(s MoneyLegStage) int {
+	switch s {
+	case MoneyLegExpected:
+		return 0
+	case MoneyLegReserved:
+		return 1
+	default:
+		return 2
+	}
+}
+
+// moneyAppendLeg adds leg to one end's list, one leg per operation and
+// direction. A crossing carried in chunks has one moving row per chunk, all
+// under the crossing's id (moves contract revision 10): at one end they are
+// one leg, of their summed amount, at the least advanced chunk's stage.
+func moneyAppendLeg(list []MoneyLeg, leg MoneyLeg) []MoneyLeg {
+	for i := range list {
+		if list[i].ID() != leg.ID() || list[i].Predicted != leg.Predicted {
+			continue
+		}
+		a, okA := microParse(list[i].AmountMicro)
+		b, okB := microParse(leg.AmountMicro)
+		if okA && okB {
+			list[i].AmountMicro = new(big.Int).Add(a, b).String()
+		}
+		if moneyStageRank(leg.Stage) < moneyStageRank(list[i].Stage) {
+			list[i].Stage = leg.Stage
+		}
+		return list
+	}
+	return append(list, leg)
 }
 
 // moneyLegsByEnd projects every moving[] entry onto the ends the snapshot
@@ -661,10 +695,10 @@ func moneyLegsByEnd(snapshot FundingV9WalletSnapshot) moneyLegsByEndT {
 			moneyPlace(arriving, toParty, &out)
 		}
 		if toParty.CrossesWallet() && !fromParty.CrossesWallet() {
-			out.total.departing = append(out.total.departing, departing)
+			out.total.departing = moneyAppendLeg(out.total.departing, departing)
 		}
 		if fromParty.CrossesWallet() && !toParty.CrossesWallet() {
-			out.total.arriving = append(out.total.arriving, arriving)
+			out.total.arriving = moneyAppendLeg(out.total.arriving, arriving)
 		}
 	}
 	// ATLAS moves are not in moving; they are in AtlasOperations. A pending
@@ -694,10 +728,10 @@ func moneyLegsByEnd(snapshot FundingV9WalletSnapshot) moneyLegsByEndT {
 				moneyPlace(departing, fromParty, &out)
 			}
 			if toParty.CrossesWallet() && !fromParty.CrossesWallet() {
-				out.total.departing = append(out.total.departing, departing)
+				out.total.departing = moneyAppendLeg(out.total.departing, departing)
 			}
 			if fromParty.CrossesWallet() && !toParty.CrossesWallet() {
-				out.total.arriving = append(out.total.arriving, arriving)
+				out.total.arriving = moneyAppendLeg(out.total.arriving, arriving)
 			}
 		}
 	}

@@ -1,8 +1,14 @@
 package arca
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -32,9 +38,9 @@ func roundTrip[T any](t *testing.T, name, raw string) T {
 }
 
 const crossingRoutesJSON = `[
-  {"route":"cash_to_cash","direction":"into_atlas","from":"hyperevm","to":"zero","currencyIn":"USDC","currencyOut":"USDT","allowed":true,"requiresSetup":true,"minimumRaw":"1000000","maxRaw":"2500000000","limitedBy":"balance","routeMaxRaw":"","routeMaxReadAt":"","routeMaxStaleAt":"","typicalSeconds":120},
-  {"route":"cash_to_cash","direction":"out_of_atlas","from":"zero","to":"hyperevm","currencyIn":"USDT","currencyOut":"USDC","allowed":true,"requiresSetup":false,"minimumRaw":"1000000","maxRaw":"100000000","limitedBy":"route","routeMaxRaw":"100000000","routeMaxReadAt":"2026-11-30T18:02:11Z","routeMaxStaleAt":"2026-11-30T18:07:11Z","typicalSeconds":90},
-  {"route":"cash_to_cash","direction":"into_atlas","from":"hyperevm","to":"zero","currencyIn":"USDC","currencyOut":"USDT","allowed":false,"reason":"route_disabled","requiresSetup":true,"routeMaxRaw":"","routeMaxReadAt":"","routeMaxStaleAt":"","typicalSeconds":120}
+  {"route":"cash_to_cash","direction":"into_atlas","from":"hyperevm","to":"zero","currencyIn":"USDC","currencyOut":"USDT","allowed":true,"reason":"","requiresSetup":true,"minimumRaw":"1000000","maxRaw":"2500000000","limitedBy":"balance","routeMaxRaw":"","routeMaxReadAt":"","routeMaxStaleAt":"","typicalSeconds":120},
+  {"route":"cash_to_cash","direction":"out_of_atlas","from":"zero","to":"hyperevm","currencyIn":"USDT","currencyOut":"USDC","allowed":true,"reason":"","requiresSetup":false,"minimumRaw":"1000000","maxRaw":"100000000","limitedBy":"route","routeMaxRaw":"100000000","routeMaxReadAt":"2026-11-30T18:02:11Z","routeMaxStaleAt":"2026-11-30T18:07:11Z","typicalSeconds":90},
+  {"route":"cash_to_cash","direction":"into_atlas","from":"hyperevm","to":"zero","currencyIn":"USDC","currencyOut":"USDT","allowed":false,"reason":"route_disabled","requiresSetup":true,"minimumRaw":"","maxRaw":"","limitedBy":"","routeMaxRaw":"","routeMaxReadAt":"","routeMaxStaleAt":"","typicalSeconds":120}
 ]`
 
 const crossingQuoteIntoJSON = `{
@@ -184,3 +190,49 @@ const crossingSetupActionsJSON = `[
     {"id":"create_account","typedData":{"primaryType":"CreateAccount","domain":{"name":"ArcaKernel","version":"9","chainId":"999"},"message":{"venue":"0xvenue"}}},
     {"id":"crossing_consent","typedData":{"primaryType":"CrossingAccount","domain":{"name":"AtlasCrossingVenue","version":"1","chainId":"999","verifyingContract":"0xvenue"},"message":{"owner":"0xowner","atlasRecipient":"0xatlas","polygonForwarder":"0xfwd","lastResort":"If funds can neither reach ATLAS nor return to Cash, they are paid to this ATLAS address on Polygon, which must be a plain key account.","deadline":"1796001900"}}}
   ]`
+
+// Moves contract revision 10: every route-list field is on every row, "" when
+// empty. A row from an older server that omits them still decodes, as "".
+func TestFundingV9CashRouteFieldsAreAlwaysPresent(t *testing.T) {
+	var old FundingV9CashRoutePreview
+	if err := json.Unmarshal([]byte(`{"route":"cash_to_cash","direction":"out_of_atlas","from":"zero","to":"hyperevm","allowed":false,"requiresSetup":false,"typicalSeconds":90}`), &old); err != nil {
+		t.Fatal(err)
+	}
+	if old.Reason != "" || old.MinimumRaw != "" || old.MaxRaw != "" || old.LimitedBy != "" {
+		t.Fatalf("omitted fields: %+v", old)
+	}
+	raw, _ := json.Marshal(old)
+	for _, k := range []string{`"reason":""`, `"minimumRaw":""`, `"maxRaw":""`, `"limitedBy":""`} {
+		if !strings.Contains(string(raw), k) {
+			t.Errorf("%s missing from %s", k, raw)
+		}
+	}
+}
+
+// A direction that is not live answers 403 V9_MOVE_ROUTE_DISABLED: the caller
+// gets that code, the request is sent once, and no token refresh runs.
+func TestFundingV9MoveRouteDisabledSurfacesItsCode(t *testing.T) {
+	calls, refreshed := 0, 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusForbidden)
+		fmt.Fprint(w, `{"success":false,"error":{"code":"V9_MOVE_ROUTE_DISABLED","message":"The crossing out of ATLAS is not live for this realm"}}`)
+	}))
+	defer srv.Close()
+	c := newHTTPClient(clientConfig{baseURL: srv.URL + "/api/v1", credential: "fixture"})
+	c.onUnauthorized = func(context.Context, AuthRefreshTrigger) (string, error) { refreshed++; return "fresh", nil }
+	a := &Arca{client: c, resolvedRealmID: "realm"}
+	_, err := a.QuoteFundingV9Move(context.Background(), FundingV9MoveQuoteRequest{From: &FundingV9MoveEndRef{Venue: "gll", Kind: "cash", WalletAddress: "0x6076"},
+		To: &FundingV9MoveEndRef{Venue: "hyperevm", Kind: "cash", ArcaID: "obj_cash"}, AmountRaw: "1000000"})
+	var ae *ArcaError
+	if !errors.As(err, &ae) || ae.Code != "V9_MOVE_ROUTE_DISABLED" {
+		t.Fatalf("error %T %v", err, err)
+	}
+	var forbidden *ForbiddenError
+	if errors.As(err, &forbidden) {
+		t.Error("a disabled route read as a permission denial")
+	}
+	if calls != 1 || refreshed != 0 {
+		t.Errorf("sent %d times, refreshed %d times", calls, refreshed)
+	}
+}
