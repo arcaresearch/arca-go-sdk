@@ -1123,6 +1123,7 @@ type FundingV9WalletSnapshot struct {
 	// the Zero side: the owner's ATLAS wallet and its trading accounts. Both
 	// are absent for an owner with no ATLAS wallet (wallet_atlas.go). No USDT
 	// figure is ever part of Totals or Accounting.
+	USDTotals    *FundingV9WalletUSDTotals       `json:"usdTotals,omitempty"`
 	CashBalances []FundingV9WalletCashBalance    `json:"cashBalances,omitempty"`
 	Atlas        *FundingV9WalletAtlas           `json:"atlas,omitempty"`
 	Accounts     []FundingV9WalletTradingAccount `json:"accounts"`

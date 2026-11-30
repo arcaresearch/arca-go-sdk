@@ -7,9 +7,8 @@ package arca
 // for an owner with an ATLAS wallet, and every one of them is optional. A
 // snapshot without them decodes exactly as before.
 //
-// USDC and USDT are two currencies. The SDK never adds the two Cash balances
-// and offers nothing that does; a client that shows one Cash adds the two
-// AmountMicro figures itself, for display, and keeps the two parts visible.
+// Cash balances retain their currencies. Use the optional server-composed
+// usdTotals for a combined USD display; available money remains per side.
 //
 // Staleness: a Zero-side figure is only as fresh as Arca's last read of the
 // venue, and no new snapshot is pushed when a reading merely ages. A figure is
@@ -32,6 +31,9 @@ type FundingV9WalletCashBalance struct {
 	Currency string `json:"currency"`
 	Venue    string `json:"venue,omitempty"`
 	Address  string `json:"address,omitempty"`
+	// Ledger identity of Zero-side Cash, absent until created.
+	ArcaID   string `json:"arcaId,omitempty"`
+	ArcaPath string `json:"arcaPath,omitempty"`
 	// State is the ATLAS wallet's state, on the zero side only.
 	State          string `json:"state,omitempty"`
 	AmountMicro    string `json:"amountMicro"`
@@ -122,4 +124,16 @@ type FundingV9WalletAtlasTotals struct {
 	TotalMicro   string `json:"totalMicro"`
 	Complete     bool   `json:"complete"`
 	Current      bool   `json:"current"`
+}
+
+// FundingV9WalletUSDTotals: The server-composed wallet total in micro-USD, counting USDC and USDT at par. Availability remains per side; respect complete, current and staleAt.
+type FundingV9WalletUSDTotals struct {
+	Currency     string `json:"currency"`
+	CashMicro    string `json:"cashMicro"`
+	MovingMicro  string `json:"movingMicro"`
+	TradingMicro string `json:"tradingMicro"`
+	TotalMicro   string `json:"totalMicro"`
+	Complete     bool   `json:"complete"`
+	Current      bool   `json:"current"`
+	StaleAt      string `json:"staleAt"`
 }

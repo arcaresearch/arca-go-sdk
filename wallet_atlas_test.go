@@ -144,3 +144,27 @@ func TestWalletSnapshotPreCashWalletWithZeroSide(t *testing.T) {
 		t.Fatalf("pre-Cash wallet: %+v %+v", s.CashBalances, s.Atlas)
 	}
 }
+
+func TestWalletSnapshotRetainsCombinedUSDTotals(t *testing.T) {
+	base, raw := loadWalletAtlasFixture(t, "00-without-atlas")
+	var wire map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &wire); err != nil {
+		t.Fatal(err)
+	}
+	wire["cashBalances"] = json.RawMessage(`[{"side":"zero","arcaId":"obj_cash","arcaPath":"/cash"}]`)
+	wire["usdTotals"] = json.RawMessage(`{"currency":"USD","cashMicro":"225000000","movingMicro":"5000000","tradingMicro":"41500000","totalMicro":"271500000","complete":true,"current":false,"staleAt":"2026-11-29T20:16:03.123000Z"}`)
+	b, err := json.Marshal(wire)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got FundingV9WalletSnapshot
+	if err := json.Unmarshal(b, &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.CashBalances) != 1 || got.CashBalances[0].ArcaID != "obj_cash" || got.CashBalances[0].ArcaPath != "/cash" {
+		t.Fatal("Cash object identity was lost")
+	}
+	if got.USDTotals == nil || got.USDTotals.TotalMicro != "271500000" || got.USDTotals.Current || !reflect.DeepEqual(got.Totals, base.Totals) || base.USDTotals != nil {
+		t.Fatalf("combined total lost or altered native totals: %+v", got.USDTotals)
+	}
+}
