@@ -160,3 +160,27 @@ func TestFundingV9CrossingMoveRequestFromQuote(t *testing.T) {
 		}
 	}
 }
+
+// The first crossing into ATLAS carries a setup with two actions, in order:
+// the kernel's create_account and the crossing venue's crossing_consent
+// (atlas-moves.md revision 4, e317462c4). Both round-trip, in order, and
+// are answered in one signatures array.
+func TestFundingV9CrossingSetupCarriesTwoActions(t *testing.T) {
+	var setup FundingV9Proposal
+	if err := json.Unmarshal([]byte(`{"proposalId":"prp_1","kind":"setup","target":{"kernelAddress":"0xkernel","venueAddress":"0xvenue"},"expiresAt":1796001900,"actions":`+crossingSetupActionsJSON+`}`), &setup); err != nil {
+		t.Fatal(err)
+	}
+	roundTrip[[]FundingV9Action](t, "crossing setup actions", crossingSetupActionsJSON)
+	if len(setup.Actions) != 2 || setup.Actions[0].ID != "create_account" || setup.Actions[1].ID != "crossing_consent" || setup.Target.VenueAddress != "0xvenue" {
+		t.Fatalf("setup actions: %+v", setup.Actions)
+	}
+	answer := roundTrip[FundingV9SubmitRequest](t, "setup answer", `{"realmId":"rlm_1","proposalId":"prp_1","signatures":[{"actionId":"create_account","signature":"0x1"},{"actionId":"crossing_consent","signature":"0x2"}]}`)
+	if len(answer.Signatures) != 2 {
+		t.Fatalf("answer: %+v", answer)
+	}
+}
+
+const crossingSetupActionsJSON = `[
+    {"id":"create_account","typedData":{"primaryType":"CreateAccount","domain":{"name":"ArcaKernel","version":"9","chainId":"999"},"message":{"venue":"0xvenue"}}},
+    {"id":"crossing_consent","typedData":{"primaryType":"CrossingAccount","domain":{"name":"AtlasCrossingVenue","version":"1","chainId":"999","verifyingContract":"0xvenue"},"message":{"owner":"0xowner","atlasRecipient":"0xatlas","polygonForwarder":"0xfwd","deadline":"1796001900"}}}
+  ]`
