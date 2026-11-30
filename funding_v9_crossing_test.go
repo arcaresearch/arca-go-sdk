@@ -38,9 +38,9 @@ func roundTrip[T any](t *testing.T, name, raw string) T {
 }
 
 const crossingRoutesJSON = `[
-  {"route":"cash_to_cash","direction":"into_atlas","from":"hyperevm","to":"zero","currencyIn":"USDC","currencyOut":"USDT","allowed":true,"reason":"","requiresSetup":true,"minimumRaw":"1000000","maxRaw":"2500000000","limitedBy":"balance","routeMaxRaw":"","routeMaxReadAt":"","routeMaxStaleAt":"","typicalSeconds":120},
-  {"route":"cash_to_cash","direction":"out_of_atlas","from":"zero","to":"hyperevm","currencyIn":"USDT","currencyOut":"USDC","allowed":true,"reason":"","requiresSetup":false,"minimumRaw":"1000000","maxRaw":"100000000","limitedBy":"route","routeMaxRaw":"100000000","routeMaxReadAt":"2026-11-30T18:02:11Z","routeMaxStaleAt":"2026-11-30T18:07:11Z","typicalSeconds":90},
-  {"route":"cash_to_cash","direction":"into_atlas","from":"hyperevm","to":"zero","currencyIn":"USDC","currencyOut":"USDT","allowed":false,"reason":"route_disabled","requiresSetup":true,"minimumRaw":"","maxRaw":"","limitedBy":"","routeMaxRaw":"","routeMaxReadAt":"","routeMaxStaleAt":"","typicalSeconds":120}
+  {"route":"cash_to_cash","direction":"into_atlas","from":"hyperevm","to":"zero","currencyIn":"USDC","currencyOut":"USDT","allowed":true,"reason":"","requiresSetup":true,"minimumRaw":"1000000","maxRaw":"2500000000","limitedBy":"balance","routeMaxRaw":"","routeMaxReadAt":"","routeMaxStaleAt":"","typicalSeconds":150,"maxSeconds":2400},
+  {"route":"cash_to_cash","direction":"out_of_atlas","from":"zero","to":"hyperevm","currencyIn":"USDT","currencyOut":"USDC","allowed":true,"reason":"","requiresSetup":false,"minimumRaw":"1000000","maxRaw":"100000000","limitedBy":"route","routeMaxRaw":"100000000","routeMaxReadAt":"2026-11-30T18:02:11Z","routeMaxStaleAt":"2026-11-30T18:07:11Z","typicalSeconds":90,"maxSeconds":1800},
+  {"route":"cash_to_cash","direction":"into_atlas","from":"hyperevm","to":"zero","currencyIn":"USDC","currencyOut":"USDT","allowed":false,"reason":"route_disabled","requiresSetup":true,"minimumRaw":"","maxRaw":"","limitedBy":"","routeMaxRaw":"","routeMaxReadAt":"","routeMaxStaleAt":"","typicalSeconds":150,"maxSeconds":2400}
 ]`
 
 const crossingQuoteIntoJSON = `{
@@ -53,14 +53,14 @@ const crossingQuoteIntoJSON = `{
   "crossing":{"direction":"into_atlas","currencyIn":"USDC","currencyOut":"USDT","amountInRaw":"1000000000","expectedOutRaw":"1000876038",
     "minimumOutRaw":"999875161","conversionRaw":"876038","minimumConversionRaw":"-124839",
     "fees":[{"name":"circle_bridge","amountRaw":"0","currency":"USDC","paidBy":"deducted"},{"name":"layerzero_message","amountRaw":"17000","currency":"USD","paidBy":"arca"},{"name":"network_gas","amountRaw":"40000","currency":"USD","paidBy":"arca"}],
-    "returnsIfNotDelivered":"1000000000","deadlineSeconds":1800,"typicalSeconds":120,"limitedBy":"balance","routeMaxRaw":"","routeMaxReadAt":"","routeMaxStaleAt":"",
+    "returnsIfNotDelivered":"1000000000","deadlineSeconds":1800,"typicalSeconds":150,"maxSeconds":2400,"limitedBy":"balance","routeMaxRaw":"","routeMaxReadAt":"","routeMaxStaleAt":"",
     "forwarder":"0xforwarder","priceReadAt":"2026-11-30T18:02:10Z"}
 }`
 
 const crossingQuoteOutJSON = `{"direction":"out_of_atlas","currencyIn":"USDT","currencyOut":"USDC","amountInRaw":"100000000","expectedOutRaw":"99885434","minimumOutRaw":"99683045",
   "conversionRaw":"-114566","minimumConversionRaw":"-316955",
   "fees":[{"name":"transfer_service","amountRaw":"6700","currency":"USD","paidBy":"deducted"},{"name":"circle_bridge","amountRaw":"0","currency":"USDC","paidBy":"deducted"},{"name":"network_gas","amountRaw":"40000","currency":"USD","paidBy":"arca"}],
-  "typicalSeconds":90,"limitedBy":"route","routeMaxRaw":"100000000","routeMaxReadAt":"2026-11-30T18:02:11Z","routeMaxStaleAt":"2026-11-30T18:07:11Z",
+  "typicalSeconds":90,"maxSeconds":1800,"limitedBy":"route","routeMaxRaw":"100000000","routeMaxReadAt":"2026-11-30T18:02:11Z","routeMaxStaleAt":"2026-11-30T18:07:11Z",
   "polygonAddress":"0xreturn","priceReadAt":"2026-11-30T18:02:11Z"}`
 
 const crossingAdmitJSON = `{"realmId":"rlm_1","requestId":"key","from":{"venue":"hyperevm","kind":"cash","arcaId":"obj_cash"},"to":{"venue":"gll","kind":"cash","walletAddress":"0x6076"},
@@ -198,11 +198,11 @@ func TestFundingV9CashRouteFieldsAreAlwaysPresent(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"route":"cash_to_cash","direction":"out_of_atlas","from":"zero","to":"hyperevm","allowed":false,"requiresSetup":false,"typicalSeconds":90}`), &old); err != nil {
 		t.Fatal(err)
 	}
-	if old.Reason != "" || old.MinimumRaw != "" || old.MaxRaw != "" || old.LimitedBy != "" {
+	if old.Reason != "" || old.MinimumRaw != "" || old.MaxRaw != "" || old.LimitedBy != "" || old.MaxSeconds != 0 {
 		t.Fatalf("omitted fields: %+v", old)
 	}
 	raw, _ := json.Marshal(old)
-	for _, k := range []string{`"reason":""`, `"minimumRaw":""`, `"maxRaw":""`, `"limitedBy":""`} {
+	for _, k := range []string{`"reason":""`, `"minimumRaw":""`, `"maxRaw":""`, `"limitedBy":""`, `"maxSeconds":0`} {
 		if !strings.Contains(string(raw), k) {
 			t.Errorf("%s missing from %s", k, raw)
 		}
@@ -254,5 +254,21 @@ func TestFundingV9CrossingUnavailableReasonAndUnestimatedFee(t *testing.T) {
 	raw, _ := json.Marshal(q.Fees[1])
 	if !strings.Contains(string(raw), `"amountRaw":""`) {
 		t.Errorf("an unestimated fee lost its amountRaw: %s", raw)
+	}
+}
+
+// bef7bf0ef: a crossing names the user's HyperEVM Cash and ATLAS Cash as its
+// ends; the crossing account is only operation.move.crossing.account.
+func TestFundingV9CrossingAccountIsNotAnEnd(t *testing.T) {
+	var move FundingV9CrossingMove
+	if err := json.Unmarshal([]byte(`{"direction":"into_atlas","leg":"burned","account":{"accountId":"acc_1","venue":"hyperevm","localId":"0xcross"}}`), &move); err != nil {
+		t.Fatal(err)
+	}
+	if move.Account == nil || move.Account.AccountID != "acc_1" || move.Account.LocalID != "0xcross" {
+		t.Fatalf("account %+v", move.Account)
+	}
+	var q FundingV9CrossingQuote
+	if err := json.Unmarshal([]byte(`{"direction":"into_atlas","typicalSeconds":150}`), &q); err != nil || q.MaxSeconds != 0 {
+		t.Fatalf("an older quote's maxSeconds: %d %v", q.MaxSeconds, err)
 	}
 }

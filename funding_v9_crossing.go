@@ -72,6 +72,10 @@ type FundingV9CashRoutePreview struct {
 	RouteMaxReadAt  string `json:"routeMaxReadAt"`
 	RouteMaxStaleAt string `json:"routeMaxStaleAt"`
 	TypicalSeconds  int64  `json:"typicalSeconds"`
+	// MaxSeconds is the time within which a crossing that is not refused
+	// arrives; TypicalSeconds how long one usually takes. Neither is a
+	// promise nor the into-ATLAS deadline. 0 means unknown (an older server).
+	MaxSeconds int64 `json:"maxSeconds"`
 }
 
 // FundingV9CrossingFee is one cost on a crossing's route. PaidBy is deducted
@@ -104,13 +108,15 @@ type FundingV9CrossingQuote struct {
 	ReturnsIfNotDelivered string                 `json:"returnsIfNotDelivered,omitempty"`
 	DeadlineSeconds       int64                  `json:"deadlineSeconds,omitempty"`
 	TypicalSeconds        int64                  `json:"typicalSeconds"`
-	LimitedBy             string                 `json:"limitedBy"`
-	RouteMaxRaw           string                 `json:"routeMaxRaw"`
-	RouteMaxReadAt        string                 `json:"routeMaxReadAt"`
-	RouteMaxStaleAt       string                 `json:"routeMaxStaleAt"`
-	Forwarder             string                 `json:"forwarder,omitempty"`
-	PolygonAddress        string                 `json:"polygonAddress,omitempty"`
-	PriceReadAt           string                 `json:"priceReadAt"`
+	// MaxSeconds: see FundingV9CashRoutePreview. 0 means unknown.
+	MaxSeconds      int64  `json:"maxSeconds"`
+	LimitedBy       string `json:"limitedBy"`
+	RouteMaxRaw     string `json:"routeMaxRaw"`
+	RouteMaxReadAt  string `json:"routeMaxReadAt"`
+	RouteMaxStaleAt string `json:"routeMaxStaleAt"`
+	Forwarder       string `json:"forwarder,omitempty"`
+	PolygonAddress  string `json:"polygonAddress,omitempty"`
+	PriceReadAt     string `json:"priceReadAt"`
 }
 
 // FundingV9CrossingEvidence is one public transaction of a crossing.
@@ -143,6 +149,19 @@ type FundingV9CrossingMove struct {
 	// rest returned or released, the Outcome is partial and ArrivedRaw and
 	// ReturnedRaw together equal AmountInRaw.
 	Chunks []FundingV9CrossingChunk `json:"chunks,omitempty"`
+	// Account is the user's crossing account on HyperEVM, which Arca's
+	// engine moves the money through: for the setup step and for support.
+	// It is never an end; the move's From, To and Target, and the snapshot's
+	// moving rows, name the user's HyperEVM Cash and ATLAS Cash.
+	Account *FundingV9CrossingAccount `json:"account,omitempty"`
+}
+
+// FundingV9CrossingAccount is operation.move.crossing.account: the kernel
+// account id and what it is made of.
+type FundingV9CrossingAccount struct {
+	AccountID string `json:"accountId"`
+	Venue     string `json:"venue"`
+	LocalID   string `json:"localId"`
 }
 
 // FundingV9CrossingChunk is one chunk of a crossing carried in parts.

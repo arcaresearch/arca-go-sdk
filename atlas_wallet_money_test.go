@@ -242,3 +242,21 @@ func TestAtlasWalletMoneyChunkedCrossingIsOneLegPerEnd(t *testing.T) {
 		}
 	}
 }
+
+// An operation the snapshot lists in moving (a crossing, by its one id) is
+// drawn from its moving rows alone, never also from atlasOperations.
+func TestAtlasWalletMoneyAnOperationInMovingIsDrawnOnce(t *testing.T) {
+	s, _ := loadWalletAtlasFixture(t, "08-atlas-move-reserved")
+	hyperevm := FundingV9WalletEndpoint{Kind: "cash", ArcaID: s.CashTarget.ArcaID, ArcaPath: s.CashTarget.ArcaPath, BoundaryID: s.BoundaryID}
+	atlas := FundingV9WalletEndpoint{Kind: "cash", Address: s.Atlas.Wallet.Address}
+	s.Moving = append(s.Moving, FundingV9WalletMoving{OperationID: "opr_atlas_move", Kind: "cash_to_cash", Leg: "reserved", AmountMicro: "10000000", From: hyperevm, To: atlas, Currency: "USDC"})
+	money := ComposeWalletMoney(s, ComposeWalletMoneyOptions{})
+	for _, l := range money.Accounts["obj_open"].Arriving {
+		if l.OperationID == "opr_atlas_move" {
+			t.Fatalf("drawn from atlasOperations as well: %+v", l)
+		}
+	}
+	if len(money.Cash.Departing) != 1 || money.Cash.Departing[0].AmountMicro != "10000000" {
+		t.Fatalf("cash departing: %+v", money.Cash.Departing)
+	}
+}

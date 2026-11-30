@@ -706,8 +706,13 @@ func moneyLegsByEnd(snapshot FundingV9WalletSnapshot) moneyLegsByEndT {
 	// in_transit toward its destination until the ledger shows both ends.
 	// Only with USDTotals, when ATLAS Cash and accounts are figures.
 	if snapshot.USDTotals != nil {
+		// An operation with moving rows (a crossing) is drawn from them alone.
+		inMoving := map[string]bool{}
+		for _, entry := range snapshot.Moving {
+			inMoving[entry.OperationID] = true
+		}
 		for _, op := range snapshot.AtlasOperations {
-			if op.Status != "pending" || op.Move == nil || op.Move.Atlas == nil || op.Move.AmountRaw == "" {
+			if op.Status != "pending" || op.Move == nil || op.Move.Atlas == nil || op.Move.AmountRaw == "" || inMoving[op.OperationID] {
 				continue
 			}
 			a := op.Move.Atlas
