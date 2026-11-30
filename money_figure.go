@@ -270,6 +270,28 @@ func WalletSnapshotSupersedes(next FundingV9WalletSnapshot, previous *FundingV9W
 // not count.
 var moneyAtlasStatesOutsideTotals = map[string]bool{"set_aside": true, "awaiting_account": true, "opening": true}
 
+// moneyCustodyMicro is Cash + moving + trading from USDTotals; ok only when
+// each is a canonical integer (Cash and moving non-negative, trading signed).
+func moneyCustodyMicro(u FundingV9WalletUSDTotals) (string, bool) {
+	integer := func(s string, signed bool) (*big.Int, bool) {
+		digits := s
+		if signed && strings.HasPrefix(s, "-") {
+			digits = s[1:]
+		}
+		if digits == "" || strings.Trim(digits, "0123456789") != "" || (len(digits) > 1 && digits[0] == '0') {
+			return nil, false
+		}
+		return new(big.Int).SetString(s, 10)
+	}
+	cash, ok1 := integer(u.CashMicro, false)
+	moving, ok2 := integer(u.MovingMicro, false)
+	trading, ok3 := integer(u.TradingMicro, true)
+	if !ok1 || !ok2 || !ok3 {
+		return "", false
+	}
+	return new(big.Int).Add(cash, new(big.Int).Add(moving, trading)).String(), true
+}
+
 // moneyKnown is nil for an empty figure: one the server could not prove.
 func moneyKnown(micro string) *string {
 	if micro == "" {
@@ -362,6 +384,16 @@ func ComposeWalletMoney(snapshot FundingV9WalletSnapshot, opts ComposeWalletMone
 	if usd != nil {
 		totalMicro, totalCurrent, totalSource = usd.TotalMicro, usd.Current, "usd_totals"
 		complete, current = usd.Complete, usd.Current
+		// A server that could not prove the source wallet's part served the
+		// total empty (2026-11-30: an owner's known Cash and total shown as
+		// unavailable). The custody money is still known: the total is then
+		// Cash + moving + trading from USDTotals, not current, source
+		// "usd_custody". Components that do not parse leave it unknown.
+		if usd.TotalMicro == "" {
+			if custody, ok := moneyCustodyMicro(*usd); ok {
+				totalMicro, totalCurrent, totalSource = custody, false, "usd_custody"
+			}
+		}
 	}
 	total := MoneyFigure{Kind: MoneyFigureTotal, SettledMicro: moneyKnown(totalMicro),
 		Arriving:  append(append([]MoneyLeg{}, legs.total.arriving...), cashLegs.arriving...),

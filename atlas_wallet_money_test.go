@@ -79,15 +79,34 @@ func TestAtlasWalletMoneyStaleReadingIsNotCurrent(t *testing.T) {
 	}
 }
 
-// A total the server could not prove is served empty: unknown, never the
-// USDC side alone.
+// A total the SDK cannot vouch for at all (components served empty) is
+// unknown, never the USDC side alone.
 func TestAtlasWalletMoneyUnprovenTotalIsUnknown(t *testing.T) {
 	s, _ := loadWalletAtlasFixture(t, "01-atlas-current")
 	usd := *s.USDTotals
-	usd.TotalMicro, usd.Complete, usd.Current = "", false, false
+	usd.CashMicro, usd.MovingMicro, usd.TradingMicro, usd.TotalMicro, usd.Complete, usd.Current = "", "", "", "", false, false
 	s.USDTotals = &usd
 	money := ComposeWalletMoney(s, ComposeWalletMoneyOptions{})
-	if money.Total.SettledMicro != nil || money.Complete {
-		t.Fatalf("unproven total shown as %s, complete %v", moneyStr(money.Total.SettledMicro), money.Complete)
+	if money.Total.SettledMicro != nil || money.Cash.SettledMicro != nil || money.Complete {
+		t.Fatalf("unproven total shown as %s, cash %s, complete %v", moneyStr(money.Total.SettledMicro), moneyStr(money.Cash.SettledMicro), money.Complete)
+	}
+}
+
+// 2026-11-30, Gobi Live: an unfunded ATLAS wallet made usdTotals appear, the
+// server could not prove the source wallet's part and served the total empty,
+// and the owner's known Cash and total showed as unavailable. From that
+// server's frame the total is the custody total, not current; from a server
+// with the fix it is served.
+func TestAtlasWalletMoneyAnUnprovenSourceDoesNotBlankTheTotal(t *testing.T) {
+	s, _ := loadWalletAtlasFixture(t, "06-atlas-unproven-source-before-fix")
+	before := ComposeWalletMoney(s, ComposeWalletMoneyOptions{})
+	if moneyStr(before.Total.SettledMicro) != "400240000" || before.Total.Current || before.Total.Source != "usd_custody" ||
+		moneyStr(before.Cash.SettledMicro) != "2630000" || len(before.AccountOrder) != 2 {
+		t.Fatalf("before the fix: total %s current %v source %s cash %s order %v", moneyStr(before.Total.SettledMicro), before.Total.Current, before.Total.Source, moneyStr(before.Cash.SettledMicro), before.AccountOrder)
+	}
+	f, _ := loadWalletAtlasFixture(t, "05-atlas-unproven-source")
+	fixed := ComposeWalletMoney(f, ComposeWalletMoneyOptions{})
+	if moneyStr(fixed.Total.SettledMicro) != "400240000" || fixed.Total.Source != "usd_totals" {
+		t.Fatalf("with the fix: total %s source %s", moneyStr(fixed.Total.SettledMicro), fixed.Total.Source)
 	}
 }
