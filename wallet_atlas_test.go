@@ -167,4 +167,31 @@ func TestWalletSnapshotRetainsCombinedUSDTotals(t *testing.T) {
 	if got.USDTotals == nil || got.USDTotals.TotalMicro != "271500000" || got.USDTotals.Current || !reflect.DeepEqual(got.Totals, base.Totals) || base.USDTotals != nil {
 		t.Fatalf("combined total lost or altered native totals: %+v", got.USDTotals)
 	}
+	if got.USDTotals.SourceMicro != "" {
+		t.Fatal("older custody-scope total gained a source contribution")
+	}
+
+	// The whole-wallet total adds the producer's coherent source contribution,
+	// while Cash and its available amount retain their original meanings.
+	wire["usdTotals"] = json.RawMessage(`{"currency":"USD","sourceMicro":"7000000","cashMicro":"225000000","movingMicro":"5000000","tradingMicro":"41500000","totalMicro":"278500000","complete":true,"current":false,"staleAt":"2026-11-29T20:16:03.123000Z"}`)
+	b, err = json.Marshal(wire)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var whole FundingV9WalletSnapshot
+	if err := json.Unmarshal(b, &whole); err != nil {
+		t.Fatal(err)
+	}
+	if whole.USDTotals == nil || whole.USDTotals.SourceMicro != "7000000" || whole.USDTotals.TotalMicro != "278500000" ||
+		whole.USDTotals.CashMicro != got.USDTotals.CashMicro || !reflect.DeepEqual(whole.Cash, got.Cash) || !reflect.DeepEqual(whole.Totals, got.Totals) {
+		t.Fatalf("source contribution lost or changed Cash: %+v", whole.USDTotals)
+	}
+	encoded, err := json.Marshal(whole.USDTotals)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var roundTrip FundingV9WalletUSDTotals
+	if err := json.Unmarshal(encoded, &roundTrip); err != nil || roundTrip.SourceMicro != "7000000" {
+		t.Fatalf("source contribution lost on re-encoding: %+v %v", roundTrip, err)
+	}
 }

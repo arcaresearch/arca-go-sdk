@@ -128,7 +128,11 @@ type FundingV9WalletAtlasTotals struct {
 
 // FundingV9WalletUSDTotals: The server-composed wallet total in micro-USD, counting USDC and USDT at par. Availability remains per side; respect complete, current and staleAt.
 type FundingV9WalletUSDTotals struct {
-	Currency     string `json:"currency"`
+	Currency string `json:"currency"`
+	// SourceMicro is the coherent source-wallet contribution. When present,
+	// TotalMicro includes source + cash + moving + trading; it is not Cash.
+	// Absent on older custody-scope totals, which exclude the source wallet.
+	SourceMicro  string `json:"sourceMicro,omitempty"`
 	CashMicro    string `json:"cashMicro"`
 	MovingMicro  string `json:"movingMicro"`
 	TradingMicro string `json:"tradingMicro"`
