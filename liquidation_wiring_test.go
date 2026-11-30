@@ -17,8 +17,12 @@ func TestWithLiquidationEstimatesOnAnAtlasState(t *testing.T) {
 	markets := map[string]Market{"gll:4294967297": {Name: "gll:4294967297", TakerFeeRate: "0.00045",
 		MarginTiers: []MaintenanceMarginTier{{NotionalCapUSD: &cap, IMRBps: 250, MMRBps: 125}, {IMRBps: 500, MMRBps: 250}}}}
 
-	// Check 1: at the reading's own mark (entry + open P&L / size), the buffer
-	// the SDK computes equals the one the venue reported.
+	// Check 1: at the state's own mark (entry + open P&L / size), the tiered
+	// maintenance the SDK computes reproduces the served
+	// maintenanceMarginRequired, and the buffer the estimate solves from
+	// equals the ledger's cross buffer (cross USDT + open P&L - maintenance),
+	// one computation at the same marks. The venue's maintenanceBuffer is not
+	// the reference: its marks and reading time are its own.
 	p := state.Positions[0]
 	size, _ := strconv.ParseFloat(p.Size, 64)
 	entry, _ := strconv.ParseFloat(p.EntryPrice, 64)
@@ -26,9 +30,13 @@ func TestWithLiquidationEstimatesOnAnAtlasState(t *testing.T) {
 	mark := entry + pnl/size
 	cash, _ := strconv.ParseFloat(state.MarginSummary.CrossUsdtQuantity, 64)
 	mm, _ := progressiveMaintenance(markets[p.Market].MarginTiers, size*mark)
-	reported, _ := strconv.ParseFloat(state.MarginSummary.MaintenanceBuffer, 64)
-	if got := cash + size*(mark-entry) - mm; math.Abs(got-reported) > 1e-9 {
-		t.Fatalf("computed buffer %v, the venue reported %v", got, reported)
+	servedMM, _ := strconv.ParseFloat(state.MarginSummary.MaintenanceMarginRequired, 64)
+	if math.Abs(mm-servedMM) > 1e-9 {
+		t.Fatalf("tiered maintenance %v, served %v", mm, servedMM)
+	}
+	totalPnl, _ := strconv.ParseFloat(state.MarginSummary.TotalUnrealizedPnl, 64)
+	if got, ledger := cash+size*(mark-entry)-mm, cash+totalPnl-servedMM; math.Abs(got-ledger) > 1e-9 {
+		t.Fatalf("computed buffer %v, the ledger's %v", got, ledger)
 	}
 
 	// At the reading's mark (no mids): Hyperliquid's one-tier formula,
