@@ -1096,7 +1096,15 @@ func (a *Arca) MinOrderSize(ctx context.Context, opts MinOrderSizeOptions) (MinO
 		}
 	}
 	factor := math.Pow(10, float64(szDecimals))
+	// The smallest size: one unit of precision, or the venue's own minimum
+	// quantity where the market states one (an ATLAS market's MinOrderSize, one
+	// lot, which applies to every order), rounded up to the precision.
 	tick := 1 / factor
+	if market != nil && market.MinOrderSize != "" {
+		if quantity, err := strconv.ParseFloat(market.MinOrderSize, 64); err == nil && !math.IsInf(quantity, 0) && quantity > tick {
+			tick = math.Ceil(quantity*factor-1e-6) / factor
+		}
+	}
 
 	if opts.ReduceOnly || (opts.IsTrigger && opts.SizeToMax) {
 		return MinOrderSizeResult{MinSize: formatSizeToDecimals(tick, szDecimals), MinNotionalUsd: 0}, nil
