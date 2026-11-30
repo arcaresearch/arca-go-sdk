@@ -431,7 +431,10 @@ func ComposeWalletMoney(snapshot FundingV9WalletSnapshot, opts ComposeWalletMone
 		// unavailable). The custody money is still known: the total is then
 		// Cash + moving + trading from USDTotals, not current, source
 		// "usd_custody". Components that do not parse leave it unknown.
-		if usd.TotalMicro == "" {
+		// Only with no source amount known: a source balance that is known
+		// but could not be placed (a deposit in flight) keeps the total
+		// unknown, never the smaller custody total.
+		if usd.TotalMicro == "" && (snapshot.Accounting == nil || snapshot.Accounting.SourceMicro == nil) {
 			if custody, ok := moneyCustodyMicro(*usd); ok {
 				totalMicro, totalCurrent, totalSource = custody, false, "usd_custody"
 			}

@@ -130,4 +130,15 @@ func TestAtlasWalletMoneyAnUnprovenSourceDoesNotBlankTheTotal(t *testing.T) {
 	if moneyStr(fixed.Total.SettledMicro) != "400240000" || fixed.Total.Source != "usd_totals" {
 		t.Fatalf("with the fix: total %s source %s", moneyStr(fixed.Total.SettledMicro), fixed.Total.Source)
 	}
+	// A source balance that is known but could not be placed (a deposit in
+	// flight) keeps the total unknown, never the smaller custody total.
+	gapSnap, _ := loadWalletAtlasFixture(t, "06-atlas-unproven-source-before-fix")
+	a := *gapSnap.Accounting
+	source := "1000000000"
+	a.SourceMicro = &source
+	gapSnap.Accounting = &a
+	gap := ComposeWalletMoney(gapSnap, ComposeWalletMoneyOptions{})
+	if gap.Total.SettledMicro != nil || moneyStr(gap.Cash.SettledMicro) != "2630000" {
+		t.Fatalf("deposit gap: total %s cash %s", moneyStr(gap.Total.SettledMicro), moneyStr(gap.Cash.SettledMicro))
+	}
 }
