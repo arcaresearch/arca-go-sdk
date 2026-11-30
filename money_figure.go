@@ -270,6 +270,48 @@ func WalletSnapshotSupersedes(next FundingV9WalletSnapshot, previous *FundingV9W
 // not count.
 var moneyAtlasStatesOutsideTotals = map[string]bool{"set_aside": true, "awaiting_account": true, "opening": true}
 
+// moneyCombinedCashCurrent: combined Cash (with USDTotals) is current only
+// while every part is, the HyperEVM Cash wallet and the ATLAS Cash part.
+// Without an ATLAS wallet it is the HyperEVM Cash's own.
+func moneyCombinedCashCurrent(s FundingV9WalletSnapshot) bool {
+	hyperevm := s.Cash.WalletState != "unavailable"
+	if s.USDTotals == nil {
+		return hyperevm
+	}
+	for _, b := range s.CashBalances {
+		if b.Side == FundingV9CashSideZero {
+			return hyperevm && b.Current
+		}
+	}
+	return hyperevm
+}
+
+// moneyCombinedCashAsOf: combined Cash is as of its oldest part.
+func moneyCombinedCashAsOf(s FundingV9WalletSnapshot) string {
+	hyperevm := s.Cash.Balances.AsOf.Time
+	if s.USDTotals == nil {
+		return hyperevm
+	}
+	zero := ""
+	for _, b := range s.CashBalances {
+		if b.Side == FundingV9CashSideZero {
+			zero = b.AsOf
+		}
+	}
+	if zero == "" {
+		return hyperevm
+	}
+	h, errH := time.Parse(time.RFC3339Nano, hyperevm)
+	if errH != nil {
+		return zero
+	}
+	z, errZ := time.Parse(time.RFC3339Nano, zero)
+	if errZ != nil || !z.Before(h) {
+		return hyperevm
+	}
+	return zero
+}
+
 // moneyCustodyMicro is Cash + moving + trading from USDTotals; ok only when
 // each is a canonical integer (Cash and moving non-negative, trading signed).
 func moneyCustodyMicro(u FundingV9WalletUSDTotals) (string, bool) {
@@ -322,7 +364,7 @@ func ComposeWalletMoney(snapshot FundingV9WalletSnapshot, opts ComposeWalletMone
 	cash := MoneyFigure{Kind: MoneyFigureCash, SettledMicro: moneyKnown(settled), AvailableMicro: &available,
 		Arriving:  append(append([]MoneyLeg{}, legs.cash.arriving...), cashLegs.arriving...),
 		Departing: append(append([]MoneyLeg{}, legs.cash.departing...), cashLegs.departing...),
-		AsOf:      snapshot.Cash.Balances.AsOf.Time, Current: snapshot.Cash.WalletState != "unavailable", Source: "cash"}
+		AsOf:      moneyCombinedCashAsOf(snapshot), Current: moneyCombinedCashCurrent(snapshot), Source: "cash"}
 
 	accounts := map[string]MoneyFigure{}
 	var order []string

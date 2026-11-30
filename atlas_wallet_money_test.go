@@ -71,6 +71,27 @@ func TestAtlasWalletMoneyNotFundedWalletKeepsCashAndTotalKnown(t *testing.T) {
 	}
 }
 
+// Review finding 5 (2026-11-30): combined Cash took its figure from
+// USDTotals but its freshness and time from the HyperEVM Cash alone, so a
+// stale ATLAS part showed as current. Combined Cash is current only while
+// every part is, and as of its oldest part.
+func TestAtlasWalletMoneyCombinedCashIsNotCurrentWhenTheAtlasPartIsStale(t *testing.T) {
+	s, _ := loadWalletAtlasFixture(t, "02-atlas-stale")
+	stale := ComposeWalletMoney(s, ComposeWalletMoneyOptions{})
+	if stale.Cash.Current || stale.Cash.AsOf != "2026-11-29T20:15:03.123000Z" {
+		t.Fatalf("stale ATLAS part: cash current %v asOf %s", stale.Cash.Current, stale.Cash.AsOf)
+	}
+	c, _ := loadWalletAtlasFixture(t, "01-atlas-current")
+	current := ComposeWalletMoney(c, ComposeWalletMoneyOptions{})
+	if !current.Cash.Current || current.Cash.AsOf != "2026-11-29T20:15:03.123000Z" {
+		t.Fatalf("current: cash current %v asOf %s", current.Cash.Current, current.Cash.AsOf)
+	}
+	w, _ := loadWalletAtlasFixture(t, "00-without-atlas")
+	if got := ComposeWalletMoney(w, ComposeWalletMoneyOptions{}).Cash.AsOf; got != "2026-11-29T20:15:04.000000Z" {
+		t.Fatalf("without ATLAS: asOf %s", got)
+	}
+}
+
 func TestAtlasWalletMoneyStaleReadingIsNotCurrent(t *testing.T) {
 	s, _ := loadWalletAtlasFixture(t, "02-atlas-stale")
 	money := ComposeWalletMoney(s, ComposeWalletMoneyOptions{})
