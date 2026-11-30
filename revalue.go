@@ -362,3 +362,24 @@ func RevalueProjectedValuation(v ProjectedValuation, mids map[string]string) Pro
 	}
 	return out
 }
+
+// WithoutCrossOnlyMarginsForAtlas: on an ATLAS account (StateSource
+// "atlas_records") with an isolated position, the served margins count the
+// cross book only while Equity counts the isolated pools too, so equity less
+// either would read too high. Until Arca serves a cross summary,
+// InitialMarginUsed and MaintenanceMarginRequired are unknown (""), never a
+// figure that disagrees with Equity. Any other state is returned unchanged.
+// GetExchangeState and WatchExchangeState apply it.
+func WithoutCrossOnlyMarginsForAtlas(state ExchangeState) ExchangeState {
+	if state.StateSource != "atlas_records" {
+		return state
+	}
+	for _, p := range state.Positions {
+		if p.MarginMode == MarginModeIsolated {
+			state.MarginSummary.InitialMarginUsed = ""
+			state.MarginSummary.MaintenanceMarginRequired = ""
+			return state
+		}
+	}
+	return state
+}

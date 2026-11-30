@@ -702,7 +702,8 @@ func (s *ExchangeWatchStream) Refresh() {
 	}()
 }
 
-func (s *ExchangeWatchStream) emitExchangeObservation(epoch uint64, state ExchangeState) {
+func (s *ExchangeWatchStream) emitExchangeObservation(epoch uint64, served ExchangeState) {
+	state := WithoutCrossOnlyMarginsForAtlas(served)
 	s.observationMu.Lock()
 	defer s.observationMu.Unlock()
 	if s.observationEpoch != epoch {

@@ -59,7 +59,7 @@ func (a *Arca) GetExchangeState(ctx context.Context, objectID string) (ExchangeS
 		return out, err
 	}
 	err := a.client.get(ctx, "/objects/"+objectID+"/exchange/state", nil, &out)
-	return out, err
+	return WithoutCrossOnlyMarginsForAtlas(out), err
 }
 
 // GetActiveAssetData returns max trade sizes, available margin, mark price, and
