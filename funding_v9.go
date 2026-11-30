@@ -1226,6 +1226,12 @@ type FundingV9WalletPosition struct {
 // StreamFundingV9Wallet follows one wallet: a complete snapshot on connect
 // and after every change to it. Each snapshot replaces the last. Returns
 // *FundingV9WalletStreamDisconnectedError when the connection ends.
+//
+// An empty boundaryID opens the owner's wallet before Cash setup (the
+// pre-Cash snapshot) and follows it into the Cash wallet when Cash is set up.
+// ownerAddress is the owner the product recorded for the user, never a
+// wallet picked by position: with two embedded wallets (main and ATLAS) a
+// positional pick opens the wrong wallet or none.
 func (a *Arca) StreamFundingV9Wallet(ctx context.Context, ownerAddress, arcaPath, boundaryID, lastEventID string, accept func(FundingV9WalletSnapshot) error) error {
 	if accept == nil {
 		return fmt.Errorf("arca: wallet snapshot callback required")
@@ -1234,7 +1240,10 @@ func (a *Arca) StreamFundingV9Wallet(ctx context.Context, ownerAddress, arcaPath
 	if err != nil {
 		return err
 	}
-	q := url.Values{"realmId": {realm}, "ownerAddress": {ownerAddress}, "arcaPath": {arcaPath}, "boundaryId": {boundaryID}}
+	q := url.Values{"realmId": {realm}, "ownerAddress": {ownerAddress}, "arcaPath": {arcaPath}}
+	if boundaryID != "" {
+		q.Set("boundaryId", boundaryID)
+	}
 	return a.readFundingWalletSSE(ctx, "/custody/v9/funding/wallet-stream", q, lastEventID, func(event string, data []byte) error {
 		if event != "snapshot" {
 			return nil
