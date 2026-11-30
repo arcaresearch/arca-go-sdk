@@ -24,10 +24,15 @@ const (
 )
 
 // Crossing endings (FundingV9CrossingMove.Outcome). A returned crossing is
-// money back home, not an error.
+// money back home, not an error. Released is into ATLAS only and rare: Circle
+// would not carry the USDC back for 7 days after the deadline, so ReturnedRaw
+// USDC was paid to the user's own ATLAS wallet address on Polygon (chain 137);
+// it is in neither Cash, and the user reaches it with that wallet's key.
+// Returned, released and nothing_moved are stage failed, status failed.
 const (
 	FundingV9CrossingDelivered    = "delivered"
 	FundingV9CrossingReturned     = "returned"
+	FundingV9CrossingReleased     = "released"
 	FundingV9CrossingNothingMoved = "nothing_moved"
 )
 
@@ -114,6 +119,20 @@ type FundingV9CrossingMove struct {
 	ReturnedRaw    string                      `json:"returnedRaw"`
 	Deadline       int64                       `json:"deadline,omitempty"`
 	Evidence       []FundingV9CrossingEvidence `json:"evidence"`
+	// Chunks is present only for a crossing into ATLAS carried in more than
+	// one chunk (over 25,000 USDC). The crossing's Leg is the least advanced
+	// chunk's and its ArrivedRaw the sum; with some chunks delivered and some
+	// returned, ArrivedRaw and ReturnedRaw together equal AmountInRaw.
+	Chunks []FundingV9CrossingChunk `json:"chunks,omitempty"`
+}
+
+// FundingV9CrossingChunk is one chunk of a crossing carried in parts.
+type FundingV9CrossingChunk struct {
+	Index       int                         `json:"index"`
+	AmountInRaw string                      `json:"amountInRaw"`
+	Leg         string                      `json:"leg"`
+	ArrivedRaw  string                      `json:"arrivedRaw"`
+	Evidence    []FundingV9CrossingEvidence `json:"evidence"`
 }
 
 // FundingV9CrossingOwnerAction is the exit's own detail on an out-of-ATLAS

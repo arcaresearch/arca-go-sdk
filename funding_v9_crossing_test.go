@@ -68,6 +68,11 @@ const crossingMoveJSON = `{"direction":"into_atlas","leg":"sent","outcome":"","c
   "minimumOutRaw":"999875161","arrivedRaw":"","returnedRaw":"","deadline":1796003460,
   "evidence":[{"leg":"burned","chainId":"999","txHash":"0x1","at":"2026-11-30T18:02:31Z"},{"leg":"sent","chainId":"137","txHash":"0x2","at":"2026-11-30T18:02:48Z"}]}`
 
+const crossingChunkedMoveJSON = `{"direction":"into_atlas","leg":"returned","outcome":"returned","currencyIn":"USDC","currencyOut":"USDT","amountInRaw":"40000000000",
+  "expectedOutRaw":"40035041520","minimumOutRaw":"39995006440","arrivedRaw":"25021901000","returnedRaw":"15000000000","deadline":1796003460,"evidence":[],
+  "chunks":[{"index":0,"amountInRaw":"25000000000","leg":"completed","arrivedRaw":"25021901000","evidence":[{"leg":"burned","chainId":"999","txHash":"0x1","at":"2026-11-30T18:02:31Z"}]},
+            {"index":1,"amountInRaw":"15000000000","leg":"returned","arrivedRaw":"","evidence":[{"leg":"returning","chainId":"137","txHash":"0x3","at":"2026-11-30T18:40:02Z"}]}]}`
+
 const crossingMovingJSON = `{"operationId":"opr_1","kind":"cash_to_cash","leg":"in_transit","amountMicro":"1000000000","from":{"kind":"cash"},"to":{"kind":"cash"},"currency":"USDC"}`
 
 func TestFundingV9CrossingShapesRoundTrip(t *testing.T) {
@@ -92,8 +97,16 @@ func TestFundingV9CrossingShapesRoundTrip(t *testing.T) {
 		t.Fatalf("owner action: %+v", action.Crossing)
 	}
 	move := roundTrip[FundingV9CrossingMove](t, "move.crossing", crossingMoveJSON)
-	if move.Leg != "sent" || len(move.Evidence) != 2 {
+	if move.Leg != "sent" || len(move.Evidence) != 2 || move.Chunks != nil {
 		t.Fatalf("move: %+v", move)
+	}
+	chunked := roundTrip[FundingV9CrossingMove](t, "move.crossing in chunks", crossingChunkedMoveJSON)
+	if len(chunked.Chunks) != 2 || chunked.Chunks[1].Index != 1 || chunked.Chunks[0].Evidence[0].ChainID != "999" || chunked.Outcome != FundingV9CrossingReturned {
+		t.Fatalf("chunked move: %+v", chunked)
+	}
+	released := roundTrip[FundingV9CrossingMove](t, "move.crossing released", `{"direction":"into_atlas","leg":"returned","outcome":"released","currencyIn":"USDC","currencyOut":"USDT","amountInRaw":"1000000000","expectedOutRaw":"1000876038","minimumOutRaw":"999875161","arrivedRaw":"","returnedRaw":"1000000000","evidence":[]}`)
+	if released.Outcome != FundingV9CrossingReleased || released.ReturnedRaw != "1000000000" {
+		t.Fatalf("released: %+v", released)
 	}
 	moving := roundTrip[FundingV9WalletMoving](t, "moving row", crossingMovingJSON)
 	if moving.Currency != "USDC" {
