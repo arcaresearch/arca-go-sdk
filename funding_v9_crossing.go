@@ -48,9 +48,7 @@ const (
 // Every field is on every row (moves contract revision 10): Reason is "" when
 // Allowed, and MinimumRaw, MaxRaw and LimitedBy are "" when not. A field an
 // older server omits reads as "". Reason is one of route_disabled,
-// cash_not_ready, atlas_wallet_not_funded, atlas_wallet_not_active (into
-// ATLAS only: the wallet has not signed Enable Trading, and ATLAS may hold
-// deposits to a pending wallet), account_busy, route_unavailable or
+// cash_not_ready, atlas_wallet_not_funded, account_busy, route_unavailable or
 // unavailable (Arca could not read what the row needs just now; the snapshot
 // is otherwise whole and the row may be allowed at the next one); treat any
 // other reason as not allowed. Reason "route_disabled" means this
