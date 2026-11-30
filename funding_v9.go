@@ -13,6 +13,7 @@ import (
 
 type FundingV9Account struct {
 	FundingV9AccountFacts
+	Venue               string                 `json:"venue,omitempty"`
 	ArcaID              string                 `json:"arcaId"`
 	BoundaryID          string                 `json:"boundaryId"`
 	ArcaPath            string                 `json:"arcaPath"`
@@ -453,20 +454,23 @@ type FundingV9MoveSetup struct {
 	OwnerAddress string `json:"ownerAddress"`
 }
 
-// FundingV9MoveQuoteRequest amounts are integer raw USDC strings (6
-// decimals). An empty AmountRaw returns the bounds only. A move names one
-// destination: ToArcaID, Setup, or Recipient (an outside address; the route
-// is trading_to_external).
+// FundingV9MoveQuoteRequest amounts are integer micro-USDC (legacy) or
+// micro-USDT (ATLAS). An empty AmountRaw returns bounds only. Legacy moves
+// name FromArcaID and one of ToArcaID, Setup or Recipient. ATLAS instead
+// requires both From/To end refs, with no legacy selectors.
 type FundingV9MoveQuoteRequest struct {
-	RealmID    string              `json:"realmId"`
-	FromArcaID string              `json:"fromArcaId"`
-	ToArcaID   string              `json:"toArcaId,omitempty"`
-	Setup      *FundingV9MoveSetup `json:"setup,omitempty"`
-	Recipient  string              `json:"recipient,omitempty"`
-	AmountRaw  string              `json:"amountRaw,omitempty"`
+	RealmID    string               `json:"realmId"`
+	FromArcaID string               `json:"fromArcaId,omitempty"`
+	From       *FundingV9MoveEndRef `json:"from,omitempty"`
+	To         *FundingV9MoveEndRef `json:"to,omitempty"`
+	ToArcaID   string               `json:"toArcaId,omitempty"`
+	Setup      *FundingV9MoveSetup  `json:"setup,omitempty"`
+	Recipient  string               `json:"recipient,omitempty"`
+	AmountRaw  string               `json:"amountRaw,omitempty"`
 }
 
 type FundingV9MoveSide struct {
+	Venue          string `json:"venue,omitempty"`
 	Kind           string `json:"kind"`
 	ArcaID         string `json:"arcaId"`
 	ArcaPath       string `json:"arcaPath"`
@@ -485,6 +489,7 @@ type FundingV9MoveRefusal struct {
 // are inclusive. Refusal explains an invalid amount without admitting it.
 type FundingV9MoveQuote struct {
 	FundingV9DeferredActivationFee
+	Currency            string                `json:"currency,omitempty"`
 	Route               string                `json:"route"`
 	From                FundingV9MoveSide     `json:"from"`
 	To                  FundingV9MoveSide     `json:"to"`
@@ -508,23 +513,30 @@ type FundingV9MoveQuote struct {
 // exactly. RequestID makes the create idempotent; SetupDeadline (unix
 // seconds, at most five minutes ahead) is required with Setup.
 type FundingV9MoveRequest struct {
-	RealmID          string              `json:"realmId"`
-	RequestID        string              `json:"requestId"`
-	FromArcaID       string              `json:"fromArcaId"`
-	ToArcaID         string              `json:"toArcaId,omitempty"`
-	Setup            *FundingV9MoveSetup `json:"setup,omitempty"`
-	Recipient        string              `json:"recipient,omitempty"`
-	AmountRaw        string              `json:"amountRaw"`
-	ActivationFeeRaw string              `json:"activationFeeRaw"`
-	NetworkFeeRaw    string              `json:"networkFeeRaw"`
-	FromActivation   string              `json:"fromActivation"`
-	ToActivation     string              `json:"toActivation"`
-	QuoteExpiresAt   int64               `json:"quoteExpiresAt"`
-	SetupDeadline    int64               `json:"setupDeadline,omitempty"`
+	RealmID          string               `json:"realmId"`
+	RequestID        string               `json:"requestId"`
+	FromArcaID       string               `json:"fromArcaId,omitempty"`
+	From             *FundingV9MoveEndRef `json:"from,omitempty"`
+	To               *FundingV9MoveEndRef `json:"to,omitempty"`
+	ToArcaID         string               `json:"toArcaId,omitempty"`
+	Setup            *FundingV9MoveSetup  `json:"setup,omitempty"`
+	Recipient        string               `json:"recipient,omitempty"`
+	AmountRaw        string               `json:"amountRaw"`
+	ActivationFeeRaw string               `json:"activationFeeRaw"`
+	NetworkFeeRaw    string               `json:"networkFeeRaw"`
+	FromActivation   string               `json:"fromActivation"`
+	ToActivation     string               `json:"toActivation"`
+	QuoteExpiresAt   int64                `json:"quoteExpiresAt"`
+	SetupDeadline    int64                `json:"setupDeadline,omitempty"`
 }
 
-// FundingV9MoveRequestFromQuote copies a quote's reviewed terms into a create.
+// FundingV9MoveRequestFromQuote copies a Hyperliquid quote's reviewed terms.
+// Non-Hyperliquid venue or currency quotes return an empty request; use
+// FundingV9AtlasMoveRequestFromQuote with the recorded owner wallet for ATLAS.
 func FundingV9MoveRequestFromQuote(requestID string, q FundingV9MoveQuote) FundingV9MoveRequest {
+	if (q.From.Venue != "" && q.From.Venue != "hl") || (q.To.Venue != "" && q.To.Venue != "hl") || (q.Currency != "" && q.Currency != "USDC") {
+		return FundingV9MoveRequest{}
+	}
 	r := FundingV9MoveRequest{RequestID: requestID, FromArcaID: q.From.ArcaID, AmountRaw: q.AmountRaw, ActivationFeeRaw: q.ActivationFeeRaw, NetworkFeeRaw: q.NetworkFeeRaw, FromActivation: q.FromActivation, ToActivation: q.ToActivation, QuoteExpiresAt: q.ExpiresAt}
 	switch {
 	case q.Route == FundingV9RouteTradingToExternal:
@@ -550,6 +562,7 @@ type FundingV9MoveStep struct {
 
 type FundingV9MoveState struct {
 	FundingV9DeferredActivationFee
+	Atlas *FundingV9AtlasMoveState `json:"atlas,omitempty"`
 	// Actual amounts are absent before the correlated return debit is booked.
 	// NetworkFeeRaw and DebitRaw remain the immutable quote's upper bounds.
 	ActualDebitRaw      string              `json:"actualDebitRaw,omitempty"`
@@ -589,11 +602,13 @@ type FundingV9MoveConsent struct {
 // the owner-signed creation it waits for (sign and submit it with
 // SubmitFundingV9Account before SetupDeadline). A send waiting at stage
 // awaiting_consent carries Consent, the Move its owner signs (submit it
-// with SubmitFundingV9MoveConsent before it expires).
+// with SubmitFundingV9MoveConsent before it expires). ATLAS instead carries
+// OwnerAction, reviewed and answered with SubmitFundingV9MoveSignature.
 type FundingV9MoveAdmission struct {
-	Operation FundingV9Operation `json:"operation"`
-	Setup     *FundingV9Proposal `json:"setup,omitempty"`
-	Consent   *FundingV9Proposal `json:"consent,omitempty"`
+	Operation   FundingV9Operation         `json:"operation"`
+	OwnerAction *FundingV9AtlasOwnerAction `json:"ownerAction,omitempty"`
+	Setup       *FundingV9Proposal         `json:"setup,omitempty"`
+	Consent     *FundingV9Proposal         `json:"consent,omitempty"`
 }
 
 // SubmitFundingV9MoveConsent answers a send's consent with the owner's
@@ -629,9 +644,9 @@ func (a *Arca) QuoteFundingV9Move(ctx context.Context, r FundingV9MoveQuoteReque
 	return out, err
 }
 
-// CreateFundingV9Move admits a move. It needs no signature: the operator
-// executes it under SameOwner. Retry with the same RequestID after a lost
-// reply; a changed quote is refused with V9_MOVE_QUOTE_CHANGED.
+// CreateFundingV9Move admits a move. Hyperliquid uses operator execution;
+// ATLAS returns OwnerAction and waits for the owner's explicit signature.
+// Resolve the original RequestID after a lost reply; never invent a new one.
 func (a *Arca) CreateFundingV9Move(ctx context.Context, r FundingV9MoveRequest) (FundingV9MoveAdmission, error) {
 	var out FundingV9MoveAdmission
 	realm, err := a.realmID(ctx)
@@ -732,7 +747,9 @@ func (a *Arca) ResolveFundingV9Move(ctx context.Context, requestID string) (Fund
 	return out, nil
 }
 
-// GetFundingV9Move reads a move. StreamFundingV9Operation follows it by id.
+// GetFundingV9Move is an exact recovery read. StreamFundingV9Operation
+// follows legacy moves; ATLAS progress uses the durable wallet stream's
+// AtlasOperations when the wallet has a recorded Cash boundary.
 func (a *Arca) GetFundingV9Move(ctx context.Context, id string) (FundingV9MoveAdmission, error) {
 	var out FundingV9MoveAdmission
 	realm, err := a.realmID(ctx)
@@ -1109,15 +1126,19 @@ type FundingV9WalletTotals struct {
 // (OwnerAddress, ArcaPath); the Cash wallet that supersedes it carries the
 // same pair with its BoundaryID set.
 type FundingV9WalletSnapshot struct {
-	Accounting   *FundingV9WalletAccounting  `json:"accounting,omitempty"`
-	CashTarget   FundingV9WalletEndpoint     `json:"cashTarget"`
-	CashAccount  *FundingV9WalletCashAccount `json:"cashAccount,omitempty"`
-	Schema       int                         `json:"schema"`
-	RealmID      string                      `json:"realmId"`
-	OwnerAddress string                      `json:"ownerAddress"`
-	ArcaPath     string                      `json:"arcaPath"`
-	BoundaryID   string                      `json:"boundaryId"`
-	Cash         CashV9WalletAccount         `json:"cash"`
+	// ATLAS progress is separate from legacy USDC operations and moving money.
+	// Absent on older producers. Truncated means absence is not resolution.
+	AtlasOperations          []FundingV9Operation        `json:"atlasOperations,omitempty"`
+	AtlasOperationsTruncated bool                        `json:"atlasOperationsTruncated,omitempty"`
+	Accounting               *FundingV9WalletAccounting  `json:"accounting,omitempty"`
+	CashTarget               FundingV9WalletEndpoint     `json:"cashTarget"`
+	CashAccount              *FundingV9WalletCashAccount `json:"cashAccount,omitempty"`
+	Schema                   int                         `json:"schema"`
+	RealmID                  string                      `json:"realmId"`
+	OwnerAddress             string                      `json:"ownerAddress"`
+	ArcaPath                 string                      `json:"arcaPath"`
+	BoundaryID               string                      `json:"boundaryId"`
+	Cash                     CashV9WalletAccount         `json:"cash"`
 	// CashBalances lists both Cash balances with their currencies, the
 	// HyperEVM one (USDC) first and the Zero-side one (USDT) second. Atlas is
 	// the Zero side: the owner's ATLAS wallet and its trading accounts. Both
