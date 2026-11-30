@@ -148,7 +148,7 @@ PlaceOrder/ClosePosition return *arca.OrderHandle (embeds OperationHandle):
 | Estimate fee | client.EstimateFee(ctx, FeeEstimateParams{...}) |
 | Idempotency nonce | client.Nonce(ctx, path) |
 | Aggregation | client.GetPathAggregation(ctx, path, asOf) |
-| P&L | client.GetPnl(ctx, path, from, to) |
+| P&L | client.GetPnl(ctx, path, from, to) — net flows from the journal totals; its ExternalFlows list omits Cash and ATLAS moves |
 | Equity history | client.GetEquityHistory(ctx, path, from, to, points, *HistoryScopeOptions) |
 | P&L history | client.GetPnlHistory(ctx, path, from, to, points, *PnlHistoryOptions) |
 | Operation detail | client.GetOperation(ctx, id, *GetOperationOptions) |
