@@ -41,7 +41,7 @@ func TestATLASExchangeReadsDecodeWithFiguresLeftOut(t *testing.T) {
 	if len(state.Positions) != 1 || state.Positions[0].Market != "gll:4294967297" || state.Positions[0].MarginUsed != "" || state.Positions[0].UnrealizedPnl != nil {
 		t.Fatalf("positions: %+v", state.Positions)
 	}
-	if len(state.OpenOrders) != 1 || state.OpenOrders[0].CreatedAt != "" || state.OpenOrders[0].AvgFillPrice != nil {
+	if len(state.OpenOrders) != 2 || state.OpenOrders[0].CreatedAt != "" || state.OpenOrders[0].AvgFillPrice != nil || state.OpenOrders[1].VenueStatus != "accepted" {
 		t.Fatalf("open orders: %+v", state.OpenOrders)
 	}
 
@@ -55,6 +55,15 @@ func TestATLASExchangeReadsDecodeWithFiguresLeftOut(t *testing.T) {
 	loadAtlasRead(t, "orders", &orders)
 	if len(orders.Orders) != 2 || orders.Orders[0].PlacedOutsideArca == nil || *orders.Orders[0].PlacedOutsideArca || !*orders.Orders[1].PlacedOutsideArca {
 		t.Fatalf("placedOutsideArca: %+v", orders.Orders)
+	}
+	// The reads serve the values every venue shares; the venue's own word is
+	// kept beside them only where it differs.
+	arca, outside := orders.Orders[0], orders.Orders[1]
+	if arca.Side != Buy || arca.OrderType != "LIMIT" || arca.Status != "OPEN" || arca.TimeInForce != "GTC" || arca.VenueStatus != "" || arca.VenueTimeInForce != "" {
+		t.Fatalf("an order in the shared vocabulary: %+v", arca)
+	}
+	if outside.Status != "PENDING" || outside.VenueStatus != "accepted" || outside.TimeInForce != "ALO" || outside.VenueTimeInForce == "" {
+		t.Fatalf("the venue's words beside the shared ones: %+v", outside)
 	}
 
 	var positions PositionListResponse

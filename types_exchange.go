@@ -174,6 +174,13 @@ type SimOrder struct {
 	// (the owner's own key or another app's), false for one Arca placed. Nil
 	// on every other venue.
 	PlacedOutsideArca *bool `json:"placedOutsideArca,omitempty"`
+	// VenueStatus and VenueTimeInForce are an ATLAS order's own words from
+	// the venue, present only when Status or TimeInForce (always one of the
+	// shared values) is not their exact equivalent: "accepted" is PENDING,
+	// "expired" CANCELLED, "rejected" FAILED, a post-only order ALO. Empty
+	// on every other venue.
+	VenueStatus      string `json:"venueStatus,omitempty"`
+	VenueTimeInForce string `json:"venueTimeInForce,omitempty"`
 }
 
 type OrderListResponse struct {
