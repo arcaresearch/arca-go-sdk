@@ -61,6 +61,16 @@ func TestAtlasWalletMoneyAccountsAreRowsThatAddUpToTheTotal(t *testing.T) {
 	}
 }
 
+// A verified ATLAS wallet the venue has not funded (2026-11-30): it decodes,
+// its Cash is 0, Cash and the total stay known.
+func TestAtlasWalletMoneyNotFundedWalletKeepsCashAndTotalKnown(t *testing.T) {
+	s, _ := loadWalletAtlasFixture(t, "04-atlas-not-funded")
+	money := ComposeWalletMoney(s, ComposeWalletMoneyOptions{})
+	if moneyStr(money.Cash.SettledMicro) != "2630000" || moneyStr(money.Total.SettledMicro) != "2630000" || !money.Complete || len(money.AccountOrder) != 1 {
+		t.Fatalf("not funded: cash %s total %s complete %v order %v", moneyStr(money.Cash.SettledMicro), moneyStr(money.Total.SettledMicro), money.Complete, money.AccountOrder)
+	}
+}
+
 func TestAtlasWalletMoneyStaleReadingIsNotCurrent(t *testing.T) {
 	s, _ := loadWalletAtlasFixture(t, "02-atlas-stale")
 	money := ComposeWalletMoney(s, ComposeWalletMoneyOptions{})
