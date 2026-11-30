@@ -236,3 +236,23 @@ func TestFundingV9MoveRouteDisabledSurfacesItsCode(t *testing.T) {
 		t.Errorf("sent %d times, refreshed %d times", calls, refreshed)
 	}
 }
+
+// Moves contract revision 10: the route reason unavailable, and a fee Arca
+// pays with no estimate yet (amountRaw ""), read and write back as served.
+func TestFundingV9CrossingUnavailableReasonAndUnestimatedFee(t *testing.T) {
+	var row FundingV9CashRoutePreview
+	if err := json.Unmarshal([]byte(`{"route":"cash_to_cash","direction":"into_atlas","allowed":false,"reason":"unavailable","minimumRaw":"","maxRaw":"","limitedBy":""}`), &row); err != nil || row.Reason != "unavailable" || row.Allowed {
+		t.Fatalf("row %+v err %v", row, err)
+	}
+	var q FundingV9CrossingQuote
+	if err := json.Unmarshal([]byte(`{"direction":"into_atlas","fees":[{"name":"circle_bridge","amountRaw":"1000","currency":"USDC","paidBy":"deducted"},{"name":"network_gas","amountRaw":"","currency":"USD","paidBy":"arca"}]}`), &q); err != nil {
+		t.Fatal(err)
+	}
+	if len(q.Fees) != 2 || q.Fees[1].AmountRaw != "" || q.Fees[1].PaidBy != "arca" {
+		t.Fatalf("fees %+v", q.Fees)
+	}
+	raw, _ := json.Marshal(q.Fees[1])
+	if !strings.Contains(string(raw), `"amountRaw":""`) {
+		t.Errorf("an unestimated fee lost its amountRaw: %s", raw)
+	}
+}

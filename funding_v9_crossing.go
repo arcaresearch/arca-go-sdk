@@ -47,7 +47,11 @@ const (
 //
 // Every field is on every row (moves contract revision 10): Reason is "" when
 // Allowed, and MinimumRaw, MaxRaw and LimitedBy are "" when not. A field an
-// older server omits reads as "". Reason "route_disabled" means this
+// older server omits reads as "". Reason is one of route_disabled,
+// cash_not_ready, atlas_wallet_not_funded, account_busy, route_unavailable or
+// unavailable (Arca could not read what the row needs just now; the snapshot
+// is otherwise whole and the row may be allowed at the next one); treat any
+// other reason as not allowed. Reason "route_disabled" means this
 // direction is not live; each direction goes live on its own, and a quote or
 // admission in a direction that is not live is 403 V9_MOVE_ROUTE_DISABLED
 // (an *ArcaError with that Code, never a token refresh).
@@ -73,6 +77,10 @@ type FundingV9CashRoutePreview struct {
 // FundingV9CrossingFee is one cost on a crossing's route. PaidBy is deducted
 // (already inside ExpectedOutRaw: show it, do not subtract it again) or arca.
 // Currency USD is an estimate in micro-dollars of a cost paid in another token.
+// The list is fixed per direction: into ATLAS circle_bridge, layerzero_message
+// and network_gas; out of ATLAS transfer_service, circle_bridge and
+// network_gas. A cost Arca pays with no estimate yet has AmountRaw "" (show
+// it as not yet known, never as 0); a deducted cost always has an amount.
 type FundingV9CrossingFee struct {
 	Name      string `json:"name"`
 	AmountRaw string `json:"amountRaw"`
