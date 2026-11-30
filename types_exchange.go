@@ -78,6 +78,14 @@ type SimMarginSummary struct {
 	TotalNtlPos               string `json:"totalNtlPos"`
 	TotalUnrealizedPnl        string `json:"totalUnrealizedPnl"`
 	TotalRawUsd               string `json:"totalRawUsd,omitempty"`
+	// MaintenanceBuffer is the account's distance to liquidation where the
+	// venue reports one (ATLAS: the cross margin balance less cross
+	// maintenance margin). CrossUsdtQuantity is the cross book's USDT on an
+	// ATLAS account, served only when the venue's own figures say the SDK's
+	// liquidation arithmetic holds (no haircut collateral); without it there
+	// is no liquidation estimate. Both are absent on Hyperliquid.
+	MaintenanceBuffer string `json:"maintenanceBuffer,omitempty"`
+	CrossUsdtQuantity string `json:"crossUsdtQuantity,omitempty"`
 }
 
 type SimPosition struct {
