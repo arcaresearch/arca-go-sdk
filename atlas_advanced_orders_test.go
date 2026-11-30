@@ -48,7 +48,11 @@ func TestVerifyAtlasAdvancedOrderAction(t *testing.T) {
 			for name, e := range map[string]AtlasAdvancedOrderExpectation{
 				"wallet":  func() AtlasAdvancedOrderExpectation { x := exp; x.Wallet = "0x" + strings.Repeat("9", 40); return x }(),
 				"account": func() AtlasAdvancedOrderExpectation { x := exp; x.Account = "0x" + strings.Repeat("9", 40); return x }(),
-				"service": func() AtlasAdvancedOrderExpectation { x := exp; x.OrderServiceAddress = "0x" + strings.Repeat("9", 40); return x }(),
+				"service": func() AtlasAdvancedOrderExpectation {
+					x := exp
+					x.OrderServiceAddress = "0x" + strings.Repeat("9", 40)
+					return x
+				}(),
 			} {
 				if len(VerifyAtlasAdvancedOrderAction(v.Request, v.Typed, e)) == 0 {
 					t.Fatalf("another %s accepted", name)
