@@ -1,0 +1,156 @@
+package arca
+
+import (
+	"fmt"
+	"strings"
+)
+
+// The crossing between an owner's two Cash accounts: HyperEVM Cash (USDC)
+// and ATLAS Cash (USDT, the Main account of the ATLAS wallet). To a client it
+// is one more move, route cash_to_cash, on the existing move routes
+// (documents/contracts/atlas-moves.md, revision 4, "The crossing between the
+// two Cash accounts"). The types mirror the server's
+// (backend/libs/arca-go/fundingv9/crossing.go). Not live yet: until it is, the
+// snapshot lists the two routes with Allowed false and the move routes answer
+// 403 V9_MOVE_ROUTE_DISABLED.
+
+// FundingV9RouteCashToCash is the crossing, in both directions.
+const FundingV9RouteCashToCash = "cash_to_cash"
+
+// Crossing directions (FundingV9CrossingMove.Direction, FundingV9CashRoutePreview.Direction).
+const (
+	FundingV9CrossingIntoAtlas  = "into_atlas"
+	FundingV9CrossingOutOfAtlas = "out_of_atlas"
+)
+
+// Crossing endings (FundingV9CrossingMove.Outcome). A returned crossing is
+// money back home, not an error.
+const (
+	FundingV9CrossingDelivered    = "delivered"
+	FundingV9CrossingReturned     = "returned"
+	FundingV9CrossingNothingMoved = "nothing_moved"
+)
+
+// FundingV9CashRoutePreview is one row of the snapshot's CashRoutes: a route
+// between the owner's two Cash accounts. Advisory: the quote is the authority.
+// From and To are the cashBalances side labels (hyperevm, zero); raw amounts
+// are micro-units of CurrencyIn. RouteMax* are empty when never read, and the
+// maximum must not be shown as current after RouteMaxStaleAt.
+type FundingV9CashRoutePreview struct {
+	Route           string `json:"route"`
+	Direction       string `json:"direction"`
+	From            string `json:"from"`
+	To              string `json:"to"`
+	CurrencyIn      string `json:"currencyIn"`
+	CurrencyOut     string `json:"currencyOut"`
+	Allowed         bool   `json:"allowed"`
+	Reason          string `json:"reason,omitempty"`
+	RequiresSetup   bool   `json:"requiresSetup"`
+	MinimumRaw      string `json:"minimumRaw,omitempty"`
+	MaxRaw          string `json:"maxRaw,omitempty"`
+	LimitedBy       string `json:"limitedBy,omitempty"`
+	RouteMaxRaw     string `json:"routeMaxRaw"`
+	RouteMaxReadAt  string `json:"routeMaxReadAt"`
+	RouteMaxStaleAt string `json:"routeMaxStaleAt"`
+	TypicalSeconds  int64  `json:"typicalSeconds"`
+}
+
+// FundingV9CrossingFee is one cost on a crossing's route. PaidBy is deducted
+// (already inside ExpectedOutRaw: show it, do not subtract it again) or arca.
+// Currency USD is an estimate in micro-dollars of a cost paid in another token.
+type FundingV9CrossingFee struct {
+	Name      string `json:"name"`
+	AmountRaw string `json:"amountRaw"`
+	Currency  string `json:"currency"`
+	PaidBy    string `json:"paidBy"`
+}
+
+// FundingV9CrossingQuote is a crossing quote's own terms (FundingV9MoveQuote.Crossing).
+// The arrival is in CurrencyOut, never the quote's Currency. A bounds-only
+// quote (no amount asked) carries the route's live maximum here too.
+type FundingV9CrossingQuote struct {
+	Direction             string                 `json:"direction"`
+	CurrencyIn            string                 `json:"currencyIn"`
+	CurrencyOut           string                 `json:"currencyOut"`
+	AmountInRaw           string                 `json:"amountInRaw"`
+	ExpectedOutRaw        string                 `json:"expectedOutRaw"`
+	MinimumOutRaw         string                 `json:"minimumOutRaw"`
+	ConversionRaw         string                 `json:"conversionRaw"`
+	MinimumConversionRaw  string                 `json:"minimumConversionRaw"`
+	Fees                  []FundingV9CrossingFee `json:"fees"`
+	ReturnsIfNotDelivered string                 `json:"returnsIfNotDelivered,omitempty"`
+	DeadlineSeconds       int64                  `json:"deadlineSeconds,omitempty"`
+	TypicalSeconds        int64                  `json:"typicalSeconds"`
+	LimitedBy             string                 `json:"limitedBy"`
+	RouteMaxRaw           string                 `json:"routeMaxRaw"`
+	RouteMaxReadAt        string                 `json:"routeMaxReadAt"`
+	RouteMaxStaleAt       string                 `json:"routeMaxStaleAt"`
+	Forwarder             string                 `json:"forwarder,omitempty"`
+	PolygonAddress        string                 `json:"polygonAddress,omitempty"`
+	PriceReadAt           string                 `json:"priceReadAt"`
+}
+
+// FundingV9CrossingEvidence is one public transaction of a crossing.
+type FundingV9CrossingEvidence struct {
+	Leg     string `json:"leg"`
+	ChainID string `json:"chainId"`
+	TxHash  string `json:"txHash"`
+	At      string `json:"at"`
+}
+
+// FundingV9CrossingMove is operation.move.crossing: where the money is
+// (Leg), and how the crossing ended (Outcome, empty until it does).
+// Completion is stage completed, status succeeded and Outcome delivered.
+type FundingV9CrossingMove struct {
+	Direction      string                      `json:"direction"`
+	Leg            string                      `json:"leg"`
+	Outcome        string                      `json:"outcome"`
+	CurrencyIn     string                      `json:"currencyIn"`
+	CurrencyOut    string                      `json:"currencyOut"`
+	AmountInRaw    string                      `json:"amountInRaw"`
+	ExpectedOutRaw string                      `json:"expectedOutRaw"`
+	MinimumOutRaw  string                      `json:"minimumOutRaw"`
+	ArrivedRaw     string                      `json:"arrivedRaw"`
+	ReturnedRaw    string                      `json:"returnedRaw"`
+	Deadline       int64                       `json:"deadline,omitempty"`
+	Evidence       []FundingV9CrossingEvidence `json:"evidence"`
+}
+
+// FundingV9CrossingOwnerAction is the exit's own detail on an out-of-ATLAS
+// owner action (FundingV9AtlasOwnerAction.Crossing). Before signing, check
+// DestinationChainID 137, the USDT DestinationToken, and that
+// DestinationAddress is the reviewed quote's PolygonAddress.
+type FundingV9CrossingOwnerAction struct {
+	Provider              string `json:"provider"`
+	QuoteID               string `json:"quoteId"`
+	DestinationChainID    string `json:"destinationChainId"`
+	DestinationToken      string `json:"destinationToken"`
+	DestinationAddress    string `json:"destinationAddress"`
+	DestinationMinimumRaw string `json:"destinationMinimumRaw"`
+}
+
+// FundingV9CrossingMoveRequestFromQuote copies a reviewed crossing quote's
+// terms into a move request: the two Cash ends (HyperEVM Cash by cashArcaID,
+// ATLAS Cash by atlasWallet), the amount, fees, expiry and the reviewed
+// MinimumOutRaw, which a crossing requires. It refuses a quote that is not a
+// crossing, carries a refusal or has no amount.
+func FundingV9CrossingMoveRequestFromQuote(requestID, cashArcaID, atlasWallet string, q FundingV9MoveQuote) (FundingV9MoveRequest, error) {
+	c := q.Crossing
+	if strings.TrimSpace(requestID) == "" || cashArcaID == "" || !fundingAtlasAddress(atlasWallet) || q.Route != FundingV9RouteCashToCash ||
+		c == nil || q.Refusal != nil || q.AmountRaw == "" || c.AmountInRaw != q.AmountRaw || c.MinimumOutRaw == "" || q.ExpiresAt <= 0 {
+		return FundingV9MoveRequest{}, fmt.Errorf("arca: invalid crossing quote")
+	}
+	hyperevm := &FundingV9MoveEndRef{Venue: "hyperevm", Kind: "cash", ArcaID: cashArcaID}
+	atlas := &FundingV9MoveEndRef{Venue: "gll", Kind: "cash", WalletAddress: atlasWallet}
+	from, to := hyperevm, atlas
+	switch c.Direction {
+	case FundingV9CrossingIntoAtlas:
+	case FundingV9CrossingOutOfAtlas:
+		from, to = atlas, hyperevm
+	default:
+		return FundingV9MoveRequest{}, fmt.Errorf("arca: invalid crossing direction %q", c.Direction)
+	}
+	return FundingV9MoveRequest{RequestID: requestID, From: from, To: to, AmountRaw: q.AmountRaw, ActivationFeeRaw: q.ActivationFeeRaw,
+		NetworkFeeRaw: q.NetworkFeeRaw, FromActivation: q.FromActivation, ToActivation: q.ToActivation, QuoteExpiresAt: q.ExpiresAt,
+		MinimumOutRaw: c.MinimumOutRaw}, nil
+}

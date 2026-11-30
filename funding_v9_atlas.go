@@ -11,11 +11,13 @@ import (
 )
 
 // FundingV9MoveEndRef names an end inside one recorded ATLAS wallet. Cash
-// carries no ArcaID; trading carries the exact owned exchange object ID.
+// carries no ArcaID; trading carries the exact owned exchange object ID. A
+// crossing's HyperEVM Cash end is {Venue "hyperevm", Kind "cash", ArcaID the
+// snapshot's cashTarget.arcaId} with no WalletAddress.
 type FundingV9MoveEndRef struct {
 	Venue         string `json:"venue"`
 	Kind          string `json:"kind"`
-	WalletAddress string `json:"walletAddress"`
+	WalletAddress string `json:"walletAddress,omitempty"`
 	ArcaID        string `json:"arcaId,omitempty"`
 }
 
@@ -56,6 +58,8 @@ type FundingV9AtlasOwnerAction struct {
 	Request   json.RawMessage `json:"request"`
 	TypedData json.RawMessage `json:"typedData"`
 	Notice    string          `json:"notice"`
+	// Crossing is present on an out-of-ATLAS crossing's exit.
+	Crossing *FundingV9CrossingOwnerAction `json:"crossing,omitempty"`
 }
 
 type FundingV9MoveSignatureRequest struct {

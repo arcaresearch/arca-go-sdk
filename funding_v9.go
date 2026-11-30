@@ -507,6 +507,9 @@ type FundingV9MoveQuote struct {
 	RequiresSetup       bool                  `json:"requiresSetup"`
 	ExpiresAt           int64                 `json:"expiresAt"`
 	Refusal             *FundingV9MoveRefusal `json:"refusal,omitempty"`
+	// Crossing is a cash_to_cash quote's own terms: the arrival is in
+	// Crossing.CurrencyOut, never Currency.
+	Crossing *FundingV9CrossingQuote `json:"crossing,omitempty"`
 }
 
 // FundingV9MoveRequest admits a move from a reviewed quote: repeat its terms
@@ -528,6 +531,9 @@ type FundingV9MoveRequest struct {
 	ToActivation     string               `json:"toActivation"`
 	QuoteExpiresAt   int64                `json:"quoteExpiresAt"`
 	SetupDeadline    int64                `json:"setupDeadline,omitempty"`
+	// MinimumOutRaw is the reviewed crossing minimum; required on a
+	// cash_to_cash move and refused on any other.
+	MinimumOutRaw string `json:"minimumOutRaw,omitempty"`
 }
 
 // FundingV9MoveRequestFromQuote copies a Hyperliquid quote's reviewed terms.
@@ -586,6 +592,8 @@ type FundingV9MoveState struct {
 	SetupDeadline       int64               `json:"setupDeadline,omitempty"`
 	// Consent is a send's current owner-signed Move (trading_to_external).
 	Consent *FundingV9MoveConsent `json:"consent,omitempty"`
+	// Crossing is a cash_to_cash move's own detail.
+	Crossing *FundingV9CrossingMove `json:"crossing,omitempty"`
 }
 
 // FundingV9MoveConsent is a send's current consent. Attempt counts the
@@ -873,6 +881,9 @@ type FundingV9WalletMoving struct {
 	AmountMicro string                  `json:"amountMicro"`
 	From        FundingV9WalletEndpoint `json:"from"`
 	To          FundingV9WalletEndpoint `json:"to"`
+	// Currency is set on a crossing's row (USDC into ATLAS, USDT out),
+	// whose AmountMicro is the sending amount.
+	Currency string `json:"currency,omitempty"`
 }
 
 type FundingV9WalletCashLeg struct {
@@ -1144,16 +1155,19 @@ type FundingV9WalletSnapshot struct {
 	// the Zero side: the owner's ATLAS wallet and its trading accounts. Both
 	// are absent for an owner with no ATLAS wallet (wallet_atlas.go). No USDT
 	// figure is ever part of Totals or Accounting.
-	USDTotals    *FundingV9WalletUSDTotals       `json:"usdTotals,omitempty"`
-	CashBalances []FundingV9WalletCashBalance    `json:"cashBalances,omitempty"`
-	Atlas        *FundingV9WalletAtlas           `json:"atlas,omitempty"`
-	Accounts     []FundingV9WalletTradingAccount `json:"accounts"`
-	Moving       []FundingV9WalletMoving         `json:"moving"`
-	Operations   []FundingV9WalletOperation      `json:"operations"`
-	Totals       FundingV9WalletTotals           `json:"totals"`
-	Attention    []string                        `json:"attention"`
-	Watermark    FundingV9WalletWatermark        `json:"watermark"`
-	ComposedAt   string                          `json:"composedAt"`
+	USDTotals    *FundingV9WalletUSDTotals    `json:"usdTotals,omitempty"`
+	CashBalances []FundingV9WalletCashBalance `json:"cashBalances,omitempty"`
+	Atlas        *FundingV9WalletAtlas        `json:"atlas,omitempty"`
+	// CashRoutes are the routes between the owner's two Cash accounts,
+	// present whenever CashBalances carries both sides (funding_v9_crossing.go).
+	CashRoutes []FundingV9CashRoutePreview     `json:"cashRoutes,omitempty"`
+	Accounts   []FundingV9WalletTradingAccount `json:"accounts"`
+	Moving     []FundingV9WalletMoving         `json:"moving"`
+	Operations []FundingV9WalletOperation      `json:"operations"`
+	Totals     FundingV9WalletTotals           `json:"totals"`
+	Attention  []string                        `json:"attention"`
+	Watermark  FundingV9WalletWatermark        `json:"watermark"`
+	ComposedAt string                          `json:"composedAt"`
 }
 
 // GetFundingV9WalletSnapshot reads Cash and every owned trading account under
