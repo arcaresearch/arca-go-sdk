@@ -266,16 +266,38 @@ func WalletSnapshotSupersedes(next FundingV9WalletSnapshot, previous *FundingV9W
 	return next.Watermark.Sequence >= previous.Watermark.Sequence
 }
 
-// ComposeWalletMoney projects a snapshot onto money figures.
+// moneyAtlasStatesOutsideTotals are the ATLAS account states USDTotals does
+// not count.
+var moneyAtlasStatesOutsideTotals = map[string]bool{"set_aside": true, "awaiting_account": true, "opening": true}
+
+// moneyKnown is nil for an empty figure: one the server could not prove.
+func moneyKnown(micro string) *string {
+	if micro == "" {
+		return nil
+	}
+	return &micro
+}
+
+// ComposeWalletMoney projects a snapshot onto money figures. With USDTotals
+// served (an ATLAS wallet), the total and Cash are the USD figures and every
+// ATLAS account USDTotals counts is a row, so the rows add up to the total.
 func ComposeWalletMoney(snapshot FundingV9WalletSnapshot, opts ComposeWalletMoneyOptions) WalletMoney {
 	var diagnostics []MoneyDiagnostic
 	legs := moneyLegsByEnd(snapshot)
 	sequence := snapshot.Watermark.Sequence
 	cashLegs := moneyCashOwnLegs(snapshot)
 
+	// With an ATLAS wallet (USDTotals present) Cash is shown as one: its
+	// figure is the combined USD Cash, USDC and USDT at par. What can be paid
+	// out stays the HyperEVM side's. An empty figure in USDTotals is one the
+	// server could not prove: unknown, never the USDC side alone.
+	usd := snapshot.USDTotals
 	settled := snapshot.Cash.Balances.ConfirmedMicro
+	if usd != nil {
+		settled = usd.CashMicro
+	}
 	available := snapshot.Cash.Balances.AvailableMicro
-	cash := MoneyFigure{Kind: MoneyFigureCash, SettledMicro: &settled, AvailableMicro: &available,
+	cash := MoneyFigure{Kind: MoneyFigureCash, SettledMicro: moneyKnown(settled), AvailableMicro: &available,
 		Arriving:  append(append([]MoneyLeg{}, legs.cash.arriving...), cashLegs.arriving...),
 		Departing: append(append([]MoneyLeg{}, legs.cash.departing...), cashLegs.departing...),
 		AsOf:      snapshot.Cash.Balances.AsOf.Time, Current: snapshot.Cash.WalletState != "unavailable", Source: "cash"}
@@ -306,12 +328,45 @@ func ComposeWalletMoney(snapshot FundingV9WalletSnapshot, opts ComposeWalletMone
 		accounts[account.ArcaID] = figure
 		order = append(order, account.ArcaID)
 	}
+	// ATLAS trading accounts, by the same arcaId, after the Hyperliquid ones:
+	// equity as the figure (the account's value, as a Hyperliquid account's
+	// total is), USDT at par. The accounts USDTotals counts: set-aside ones
+	// and ones not yet open at the venue are left out.
+	if usd != nil && snapshot.Atlas != nil {
+		for _, account := range snapshot.Atlas.Accounts {
+			if _, taken := accounts[account.ArcaID]; taken || moneyAtlasStatesOutsideTotals[account.State] {
+				continue
+			}
+			ends := legs.accounts[account.ArcaID]
+			figure := MoneyFigure{Kind: MoneyFigureAccount, ArcaID: account.ArcaID, Arriving: ends.arriving, Departing: ends.departing,
+				AsOf: account.AsOf, Current: account.Current, Source: "atlas_reading"}
+			if figure.Arriving == nil {
+				figure.Arriving = []MoneyLeg{}
+			}
+			if figure.Departing == nil {
+				figure.Departing = []MoneyLeg{}
+			}
+			if b := account.Balances; b != nil {
+				equity, avail := b.EquityMicro, b.AvailableMicro
+				figure.SettledMicro, figure.AvailableMicro = &equity, &avail
+			}
+			accounts[account.ArcaID] = figure
+			order = append(order, account.ArcaID)
+		}
+	}
 
-	totalMicro := snapshot.Totals.TotalMicro
-	total := MoneyFigure{Kind: MoneyFigureTotal, SettledMicro: &totalMicro,
+	// With an ATLAS wallet the total is USDTotals (USDC and USDT at par), so
+	// Cash and every account, ATLAS ones included, add up to it.
+	totalMicro, totalCurrent, totalSource := snapshot.Totals.TotalMicro, snapshot.Totals.Current, "totals"
+	complete, current := snapshot.Totals.Complete, snapshot.Totals.Current
+	if usd != nil {
+		totalMicro, totalCurrent, totalSource = usd.TotalMicro, usd.Current, "usd_totals"
+		complete, current = usd.Complete, usd.Current
+	}
+	total := MoneyFigure{Kind: MoneyFigureTotal, SettledMicro: moneyKnown(totalMicro),
 		Arriving:  append(append([]MoneyLeg{}, legs.total.arriving...), cashLegs.arriving...),
 		Departing: append(append([]MoneyLeg{}, legs.total.departing...), cashLegs.departing...),
-		AsOf:      snapshot.ComposedAt, Current: snapshot.Totals.Current, Source: "totals"}
+		AsOf:      snapshot.ComposedAt, Current: totalCurrent, Source: totalSource}
 
 	framed := map[string]bool{}
 	for _, op := range snapshot.Operations {
@@ -367,7 +422,7 @@ func ComposeWalletMoney(snapshot FundingV9WalletSnapshot, opts ComposeWalletMone
 	}
 
 	return WalletMoney{Total: total, Cash: cash, Accounts: accounts, AccountOrder: order, Operations: snapshot.Operations,
-		Watermark: snapshot.Watermark, Complete: snapshot.Totals.Complete, Current: snapshot.Totals.Current, Diagnostics: diagnostics, Snapshot: snapshot}
+		Watermark: snapshot.Watermark, Complete: complete, Current: current, Diagnostics: diagnostics, Snapshot: snapshot}
 }
 
 type moneyLegEnds struct {

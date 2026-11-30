@@ -63,7 +63,10 @@ func TestWalletSnapshotWithoutAtlasDecodesAsBefore(t *testing.T) {
 func TestWalletSnapshotZeroSideLeavesTheRestUnchanged(t *testing.T) {
 	without, _ := loadWalletAtlasFixture(t, "00-without-atlas")
 	with, _ := loadWalletAtlasFixture(t, "01-atlas-current")
-	with.CashBalances, with.Atlas = nil, nil
+	if with.USDTotals == nil {
+		t.Fatal("01-atlas-current carries no usdTotals")
+	}
+	with.CashBalances, with.Atlas, with.USDTotals = nil, nil, nil
 	if !reflect.DeepEqual(without, with) {
 		t.Fatalf("the Zero side changed the rest of the snapshot:\nwithout %+v\nwith    %+v", without, with)
 	}
