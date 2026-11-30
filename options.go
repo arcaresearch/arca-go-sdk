@@ -195,9 +195,16 @@ type CreatePerpsExchangeOptions struct {
 	// "sim-exchange" / "hyperliquid" are no longer accepted and are
 	// rejected with a validation error; use the canonical "hl-sim" / "hl".
 	//
-	// A bare "gll" is NOT accepted and does not mean the testnet: that token
-	// is reserved for a future GLL mainnet, and the two are separate venues
-	// holding separate accounts.
+	// "gll" is ATLAS mainnet, a separate venue from "gll-testnet" with
+	// separate accounts, and this method cannot create one: an ATLAS mainnet
+	// trading account is the user's own, and its create must carry the owner
+	// wallet's signed consent (metadata.gllOwnerConsent,
+	// documents/contracts/atlas-user-owned-accounts.md, "Create a trading
+	// account"), which this method does not send. Arca refuses a "gll" create
+	// without it. Once created, the account trades through the same exchange
+	// methods as any other (PlaceOrder, ModifyOrder, CancelOrder, ListOrders,
+	// ListPositions, GetExchangeState), with mainnet market ids "gll:<u64>"
+	// kept as strings.
 	//
 	// ATLAS notes for "gll-testnet":
 	//
