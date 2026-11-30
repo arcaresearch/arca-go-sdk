@@ -64,8 +64,12 @@ func RevalueExchangeState(state ExchangeState, mids map[string]string) ExchangeS
 		totalNotional += notional
 	}
 	out.Positions = positions
-	out.MarginSummary.TotalUnrealizedPnl = fmtUSD(totalUnrealized)
-	out.MarginSummary.TotalNtlPos = fmtUSD(totalNotional)
+	// An ATLAS account's summary is Arca's stored reading with these figures
+	// unknown; re-marking keeps it as served and re-marks the positions only.
+	if state.StateSource != "atlas_records" {
+		out.MarginSummary.TotalUnrealizedPnl = fmtUSD(totalUnrealized)
+		out.MarginSummary.TotalNtlPos = fmtUSD(totalNotional)
+	}
 	return out
 }
 

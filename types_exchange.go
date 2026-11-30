@@ -169,6 +169,11 @@ type SimOrder struct {
 	CancelReason string `json:"cancelReason,omitempty"`
 	CreatedAt    string `json:"createdAt"`
 	UpdatedAt    string `json:"updatedAt"`
+	// PlacedOutsideArca is set for an ATLAS trading account's orders on
+	// ListOrders only: true for an order placed on the account outside Arca
+	// (the owner's own key or another app's), false for one Arca placed. Nil
+	// on every other venue.
+	PlacedOutsideArca *bool `json:"placedOutsideArca,omitempty"`
 }
 
 type OrderListResponse struct {
@@ -399,6 +404,13 @@ type ExchangeState struct {
 	// from (RFC 3339, nanoseconds). Observations of one account are ordered
 	// by it; see ObservedBefore. Empty from a platform that predates the field.
 	ObservedAt string `json:"observedAt,omitempty"`
+	// StateSource is "atlas_records" for an ATLAS trading account: the state
+	// is composed from Arca's records, never a venue read, and a figure no
+	// record gives is left out (it decodes as "", unknown, not zero): margin
+	// used and required, open notional and unrealized P&L on the account;
+	// margin mode, margin used, liquidation price, unrealized P&L and value
+	// on a position; the average fill price and creation time of an order.
+	//
 	// StateSource is "fold" when this state was computed by the platform's
 	// own Hyperliquid account fold from Arca's records (positions, open P&L,
 	// margin, liquidation price, withdrawable under Hyperliquid's margining
