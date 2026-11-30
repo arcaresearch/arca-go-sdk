@@ -6,13 +6,16 @@ import (
 	"strconv"
 )
 
-// MaintenanceMarginTier is one slice of a market's progressive maintenance
-// margin: notional up to NotionalCapUSD (nil for the last, unbounded tier) is
-// charged MMRBps basis points. The slices add up: a position whose notional
-// crosses a cap pays each slice at its own rate.
+// MaintenanceMarginTier is one slice of a market's progressive margin, as
+// Market.MarginTiers carries it for an ATLAS market: notional up to
+// NotionalCapUSD whole USD (nil on the last, unbounded tier) is charged
+// MMRBps basis points of maintenance margin and IMRBps of initial margin. The
+// slices add up: a position whose notional crosses a cap pays each slice at
+// its own rate.
 type MaintenanceMarginTier struct {
-	NotionalCapUSD *string `json:"notionalCapUsd"`
-	MMRBps         int64   `json:"mmrBps"`
+	NotionalCapUSD *int64 `json:"notionalCapUsd,omitempty"`
+	IMRBps         int64  `json:"imrBps"`
+	MMRBps         int64  `json:"mmrBps"`
 }
 
 // LiquidationEstimateInput is what EstimateLiquidationPrice needs for one
@@ -72,11 +75,10 @@ func EstimateLiquidationPrice(in LiquidationEstimateInput) (price float64, ok bo
 		}
 		tt := tier{rate: float64(t.MMRBps) / 10000}
 		if t.NotionalCapUSD != nil {
-			c, ok := num(t.NotionalCapUSD)
-			if !ok || c <= 0 {
+			if *t.NotionalCapUSD <= 0 {
 				return 0, false
 			}
-			tt.cap, tt.bounded = c, true
+			tt.cap, tt.bounded = float64(*t.NotionalCapUSD), true
 		}
 		tiers = append(tiers, tt)
 	}

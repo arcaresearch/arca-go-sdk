@@ -739,6 +739,15 @@ type Market struct {
 	// exempt. May be zero when served by an older backend; clients fall back
 	// to the venue-wide GetOrderLimits default.
 	MinOrderNotionalUsd float64 `json:"minOrderNotionalUsd,omitempty"`
+	// The venue's own order and margin rules, on an ATLAS market only:
+	// TickSize and MinOrderSize as decimals, MarginTiers (progressive initial
+	// and maintenance rates by notional) and TakerFeeRate, the highest taker
+	// rate as a fraction, which an isolated position's fee reserve uses.
+	// Empty on a Hyperliquid market, whose margin table is MarginTableID.
+	TickSize     string                  `json:"tickSize,omitempty"`
+	MinOrderSize string                  `json:"minOrderSize,omitempty"`
+	MarginTiers  []MaintenanceMarginTier `json:"marginTiers,omitempty"`
+	TakerFeeRate string                  `json:"takerFeeRate,omitempty"`
 	// OnlyIsolated is Hyperliquid-specific and deprecated in favor of
 	// MarginModes. OnlyIsolated==true is equivalent to MarginModes
 	// being ["isolated"]. Independent of HIP-3 — some HIP-3 markets
