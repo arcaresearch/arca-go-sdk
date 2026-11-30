@@ -41,6 +41,12 @@ type CashV9Operation struct {
 	// recovery_started, cancelled, source_changed or unknown. Error stays
 	// operator text.
 	Reason string `json:"reason,omitempty"`
+	// ActionProposalID links the action proposal whose accepted attempt
+	// created this operation; empty for Cash-route and internal operations.
+	ActionProposalID string `json:"actionProposalId,omitempty"`
+	// Reference is the product's opaque correlation string, copied from the
+	// request at admission.
+	Reference string `json:"reference,omitempty"`
 }
 type CashV9Account struct {
 	BoundaryID           string                 `json:"boundaryId"`
@@ -137,6 +143,7 @@ type CashV9DepositAddress struct {
 	Lifecycle      string `json:"lifecycle"`
 	Preferred      bool   `json:"preferred"`
 	PendingBalance string `json:"pendingBalance"`
+	BlockNumber    uint64 `json:"blockNumber"`
 }
 
 func (a *Arca) GetCashV9Boundary(ctx context.Context, boundaryID string) (CashV9Account, error) {

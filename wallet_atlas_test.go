@@ -198,3 +198,26 @@ func TestWalletSnapshotRetainsCombinedUSDTotals(t *testing.T) {
 		t.Fatalf("source contribution lost on re-encoding: %+v %v", roundTrip, err)
 	}
 }
+
+// The Cash allocation record with every member, written by the server's own
+// types, round-trips through the Go SDK.
+func TestWalletCashAccountDecodesEveryMember(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(walletAtlasFixtures, "07-cash-account.json"))
+	if err != nil {
+		t.Skipf("fixtures not present: %v", err)
+	}
+	var a FundingV9WalletCashAccount
+	if err := json.Unmarshal(raw, &a); err != nil {
+		t.Fatal(err)
+	}
+	if a.PermissionVersion != 3 || !a.RecoveryCommitted || len(a.DepositAddresses) != 1 || len(a.Activity) != 2 || a.Activity[1].Reason != "consent_expired" {
+		t.Fatalf("cash account: %+v", a)
+	}
+	out, _ := json.Marshal(a)
+	var want, got any
+	_ = json.Unmarshal(raw, &want)
+	_ = json.Unmarshal(out, &got)
+	if !reflect.DeepEqual(want, got) {
+		t.Fatalf("does not round-trip:\nwant %s\ngot  %s", raw, out)
+	}
+}
