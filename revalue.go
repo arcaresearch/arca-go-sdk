@@ -1,6 +1,7 @@
 package arca
 
 import (
+	"math"
 	"math/big"
 	"strconv"
 	"strings"
@@ -371,11 +372,39 @@ func RevalueProjectedValuation(v ProjectedValuation, mids map[string]string) Pro
 // would read too high: InitialMarginUsed and MaintenanceMarginRequired are then
 // unknown (""), never a figure that disagrees with Equity. Any other state is
 // returned unchanged. GetExchangeState and WatchExchangeState apply it.
+//
+// It also returns a zero or negative LiquidationPrice as nil, on any venue: a
+// venue can report one (a cross position next to an isolated one), and it is
+// no price.
 func WithoutCrossOnlyMarginsForAtlas(state ExchangeState) ExchangeState {
+	state.Positions = withoutNonPositiveLiquidationPrices(state.Positions)
 	if state.StateSource != "atlas_records" || state.CrossMarginSummary != nil || len(state.Positions) == 0 {
 		return state
 	}
 	state.MarginSummary.InitialMarginUsed = ""
 	state.MarginSummary.MaintenanceMarginRequired = ""
 	return state
+}
+
+// withoutNonPositiveLiquidationPrices returns positions with a zero, negative
+// or unreadable LiquidationPrice set to nil; the slice is copied only when one
+// changes.
+func withoutNonPositiveLiquidationPrices(positions []SimPosition) []SimPosition {
+	var out []SimPosition
+	for i, p := range positions {
+		if p.LiquidationPrice == nil {
+			continue
+		}
+		if v, err := strconv.ParseFloat(*p.LiquidationPrice, 64); err == nil && v > 0 && !math.IsInf(v, 0) {
+			continue
+		}
+		if out == nil {
+			out = append([]SimPosition(nil), positions...)
+		}
+		out[i].LiquidationPrice = nil
+	}
+	if out == nil {
+		return positions
+	}
+	return out
 }

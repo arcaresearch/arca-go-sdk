@@ -457,7 +457,8 @@ func (a *Arca) ListPositions(ctx context.Context, objectID string) ([]SimPositio
 	}
 	var out PositionListResponse
 	err := a.client.get(ctx, "/objects/"+objectID+"/exchange/positions", nil, &out)
-	return out.Positions, err
+	// A zero or negative liquidation price is no price: nil.
+	return withoutNonPositiveLiquidationPrices(out.Positions), err
 }
 
 // ClosePosition closes an open position (fully or partially) with reduceOnly
