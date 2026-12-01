@@ -1,0 +1,389 @@
+package arca
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func readMovesAnyFixture(t *testing.T, name string) []byte {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("..", "testdata", "moves-any", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+func TestFundingV9AnyMoveQuoteReadsTheContractExample(t *testing.T) {
+	var q FundingV9AnyMoveQuote
+	if err := json.Unmarshal(readMovesAnyFixture(t, "quote.json"), &q); err != nil {
+		t.Fatal(err)
+	}
+	if q.AmountRaw != "10000000" || q.Fee.AmountRaw != "1030000" || q.Fee.OneTimeSetupRaw != "1000000" || q.DebitRaw != "11030000" ||
+		q.TypicalSeconds != 30 || q.MaxSeconds != 1800 || q.Signatures != 3 || q.ExpiresAt != 1796001660 {
+		t.Fatalf("quote %+v", q)
+	}
+	r, err := FundingV9AnyMoveRequestFromQuote("req-1", FundingV9TradingEnd("hyperliquid", "obj_hl"), FundingV9TradingEnd("gll", "obj_at"), q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Ends != "any" || r.FeeRaw != "1030000" || r.QuoteExpiresAt != 1796001660 || r.AmountRaw != "10000000" {
+		t.Fatalf("request %+v", r)
+	}
+}
+
+// A server that does not send the revision 11 fields yet still decodes.
+func TestFundingV9AnyMoveQuoteFromAnOlderServer(t *testing.T) {
+	var q FundingV9AnyMoveQuote
+	if err := json.Unmarshal(readMovesAnyFixture(t, "quote-older-server.json"), &q); err != nil {
+		t.Fatal(err)
+	}
+	if q.Fee.AmountRaw != "" || q.Signatures != 0 || q.MaxSeconds != 0 {
+		t.Fatalf("quote %+v", q)
+	}
+	// No fee figure: the request helper refuses rather than echoing "".
+	if _, err := FundingV9AnyMoveRequestFromQuote("req-1", FundingV9CashEnd(), FundingV9TradingEnd("gll", "obj_at"), q); err == nil {
+		t.Fatal("a quote with no fee was accepted")
+	}
+}
+
+func TestFundingV9AnyMoveRequestFromQuoteRefusesInconsistentTerms(t *testing.T) {
+	var good FundingV9AnyMoveQuote
+	if err := json.Unmarshal(readMovesAnyFixture(t, "quote.json"), &good); err != nil {
+		t.Fatal(err)
+	}
+	cash, atlas := FundingV9CashEnd(), FundingV9TradingEnd("gll", "obj_at")
+	if _, err := FundingV9AnyMoveRequestFromQuote("req", cash, atlas, good); err != nil {
+		t.Fatal(err)
+	}
+	cases := map[string]func(*FundingV9AnyMoveQuote){
+		"debit is not amount plus fee": func(q *FundingV9AnyMoveQuote) { q.DebitRaw = "10000000" },
+		"setup larger than the fee":    func(q *FundingV9AnyMoveQuote) { q.Fee.OneTimeSetupRaw = "2000000" },
+		"amount above the maximum":     func(q *FundingV9AnyMoveQuote) { q.MaxRaw = "9000000" },
+		"no expiry":                    func(q *FundingV9AnyMoveQuote) { q.ExpiresAt = 0 },
+		"no amount":                    func(q *FundingV9AnyMoveQuote) { q.AmountRaw = "" },
+		"no legs":                      func(q *FundingV9AnyMoveQuote) { q.Legs = nil },
+	}
+	for name, mutate := range cases {
+		q := good
+		q.Legs = append([]FundingV9MoveQuoteLeg(nil), good.Legs...)
+		mutate(&q)
+		if _, err := FundingV9AnyMoveRequestFromQuote("req", cash, atlas, q); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	for name, ends := range map[string][2]FundingV9MoveEnd{
+		"cash to cash":        {cash, cash},
+		"same account":        {atlas, atlas},
+		"cash naming a venue": {{Kind: "cash", Venue: "gll"}, atlas},
+		"unknown venue":       {cash, FundingV9TradingEnd("hyperevm", "obj_x")},
+		"trading with no id":  {cash, FundingV9TradingEnd("hyperliquid", "")},
+	} {
+		if _, err := FundingV9AnyMoveRequestFromQuote("req", ends[0], ends[1], good); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+func TestFundingV9AnyMoveAdmissionReadsLegsAndOwnerAction(t *testing.T) {
+	var adm FundingV9MoveAdmission
+	if err := json.Unmarshal(readMovesAnyFixture(t, "admission-waiting.json"), &adm); err != nil {
+		t.Fatal(err)
+	}
+	op := adm.Operation
+	if op.Stage != FundingV9MoveStageWaitingForSignature || op.Status != "pending" || op.Move == nil {
+		t.Fatalf("operation %+v", op)
+	}
+	m := op.Move
+	if m.From.Kind != "trading" || m.From.Venue != "hyperliquid" || m.From.ArcaID != "obj_hl" || m.To.Venue != "gll" || m.To.ArcaID != "obj_at" {
+		t.Fatalf("ends %+v %+v", m.From, m.To)
+	}
+	if m.Fee == nil || m.Fee.OneTimeSetupRaw != "1000000" || m.TypicalSeconds != 30 || m.MaxSeconds != 1800 || m.RestsIn != nil {
+		t.Fatalf("move %+v", m)
+	}
+	if len(m.Legs) != 3 || m.Legs[0].State != FundingV9MoveLegWaitingForSignature || m.Legs[2].Signer != FundingV9MoveSignerAtlasWallet {
+		t.Fatalf("legs %+v", m.Legs)
+	}
+	if adm.OwnerAction == nil || adm.OwnerAction.LegIndex == nil || *adm.OwnerAction.LegIndex != 0 || len(adm.OwnerAction.TypedData) == 0 || len(adm.OwnerAction.Request) != 0 {
+		t.Fatalf("owner action %+v", adm.OwnerAction)
+	}
+}
+
+func TestFundingV9AnyMoveStoppedSaysWhereTheMoneyRests(t *testing.T) {
+	var adm FundingV9MoveAdmission
+	if err := json.Unmarshal(readMovesAnyFixture(t, "admission-stopped.json"), &adm); err != nil {
+		t.Fatal(err)
+	}
+	m := adm.Operation.Move
+	if adm.Operation.Stage != FundingV9MoveStageStopped || adm.Operation.Status != "stopped" || adm.OwnerAction != nil {
+		t.Fatalf("admission %+v", adm)
+	}
+	if m.RestsIn == nil || m.RestsIn.Place != FundingV9MoveRestsInYourWallet || m.RestsIn.AmountRaw != "11030000" || m.RestsIn.ArcaID != "" {
+		t.Fatalf("rests in %+v", m.RestsIn)
+	}
+	if m.Legs[1].State != FundingV9MoveLegStopped {
+		t.Fatalf("legs %+v", m.Legs)
+	}
+}
+
+// A revision 10 ATLAS owner action has no legIndex and still decodes as before.
+func TestFundingV9AtlasOwnerActionWithoutLegIndex(t *testing.T) {
+	var a FundingV9AtlasOwnerAction
+	if err := json.Unmarshal([]byte(`{"request":{"txId":"0x01"},"typedData":{},"notice":"n"}`), &a); err != nil || a.LegIndex != nil || len(a.Request) == 0 {
+		t.Fatalf("action %+v err %v", a, err)
+	}
+}
+
+func TestFundingV9AnyMoveRoutesSendTheContractBodies(t *testing.T) {
+	var bodies = map[string]map[string]any{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		var body map[string]any
+		_ = json.Unmarshal(raw, &body)
+		path := strings.TrimPrefix(r.URL.Path, "/api/v1/custody/v9/funding/")
+		bodies[path] = body
+		w.Header().Set("Content-Type", "application/json")
+		switch path {
+		case "moves/quote":
+			w.Write(append(append([]byte(`{"success":true,"data":`), readMovesAnyFixture(t, "quote.json")...), '}'))
+		case "moves/retire":
+			w.Write([]byte(`{"success":true,"data":{"status":"retired","requestId":"req-1","operationId":"opr_01jfmoveany0000000000000"}}`))
+		default:
+			w.Write(append(append([]byte(`{"success":true,"data":`), readMovesAnyFixture(t, "admission-waiting.json")...), '}'))
+		}
+	}))
+	defer srv.Close()
+	a := &Arca{client: newHTTPClient(clientConfig{baseURL: srv.URL + "/api/v1", credential: "fixture"}), resolvedRealmID: "realm"}
+	ctx := context.Background()
+	from, to := FundingV9TradingEnd("hyperliquid", "obj_hl"), FundingV9TradingEnd("gll", "obj_at")
+
+	q, err := a.QuoteFundingV9AnyMove(ctx, FundingV9AnyMoveQuoteRequest{From: from, To: to, AmountRaw: "10000000"})
+	if err != nil || q.Signatures != 3 {
+		t.Fatalf("quote %+v err %v", q, err)
+	}
+	if b := bodies["moves/quote"]; b["ends"] != "any" || b["realmId"] != "realm" || b["from"].(map[string]any)["venue"] != "hyperliquid" {
+		t.Fatalf("quote body %v", b)
+	}
+	req, err := FundingV9AnyMoveRequestFromQuote("req-1", from, to, q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	adm, err := a.CreateFundingV9AnyMove(ctx, req)
+	if err != nil || adm.OwnerAction == nil {
+		t.Fatalf("admission %+v err %v", adm, err)
+	}
+	b := bodies["moves"]
+	if b["ends"] != "any" || b["feeRaw"] != "1030000" || b["quoteExpiresAt"] != float64(1796001660) || b["requestId"] != "req-1" {
+		t.Fatalf("create body %v", b)
+	}
+	if _, ok := b["fromArcaId"]; ok {
+		t.Fatalf("create body carries a revision 10 selector: %v", b)
+	}
+	if cash, _ := json.Marshal(FundingV9CashEnd()); string(cash) != `{"kind":"cash"}` {
+		t.Fatalf("cash end %s", cash)
+	}
+
+	if _, err := a.SubmitFundingV9MoveLegSignature(ctx, adm.Operation.OperationID, 0, "0xsig"); err != nil {
+		t.Fatal(err)
+	}
+	if b := bodies["moves/opr_01jfmoveany0000000000000/signature"]; b["legIndex"] != float64(0) || b["signature"] != "0xsig" || b["realmId"] != "realm" {
+		t.Fatalf("signature body %v", b)
+	} else if _, ok := b["txId"]; ok {
+		t.Fatalf("signature body carries txId: %v", b)
+	}
+	if _, err := a.SubmitFundingV9MoveLegSignature(ctx, "opr_other", 0, "0xsig"); err == nil {
+		t.Fatal("an answer for another move was accepted")
+	}
+	if _, err := a.SubmitFundingV9MoveLegSignature(ctx, "opr_x", -1, "0xsig"); err == nil {
+		t.Fatal("a negative leg index was sent")
+	}
+
+	_, retired, err := a.RetireFundingV9AnyMove(ctx, req)
+	if err != nil || !retired || bodies["moves/retire"]["ends"] != "any" {
+		t.Fatalf("retired %v err %v body %v", retired, err, bodies["moves/retire"])
+	}
+
+	if _, err := a.QuoteFundingV9AnyMove(ctx, FundingV9AnyMoveQuoteRequest{From: FundingV9CashEnd(), To: FundingV9CashEnd()}); err == nil {
+		t.Fatal("Cash to Cash was quoted")
+	}
+}
+
+func movesAnyQuote(t *testing.T) FundingV9AnyMoveQuote {
+	t.Helper()
+	var q FundingV9AnyMoveQuote
+	if err := json.Unmarshal(readMovesAnyFixture(t, "quote.json"), &q); err != nil {
+		t.Fatal(err)
+	}
+	return q
+}
+
+// The contract's invariant on the leg that pays the solver, and its pin.
+func TestCheckFundingV9AnyMoveQuoteBackstopsTheSolverLeg(t *testing.T) {
+	if err := CheckFundingV9AnyMoveQuote(movesAnyQuote(t)); err != nil {
+		t.Fatal(err)
+	}
+	solver := func(q *FundingV9AnyMoveQuote) *FundingV9MoveQuoteLeg { return &q.Legs[1] }
+	cases := map[string]func(q *FundingV9AnyMoveQuote){
+		"another solver": func(q *FundingV9AnyMoveQuote) {
+			l := solver(q)
+			e := *l.Expect
+			e.Destination = "0x3333333333333333333333333333333333333333"
+			l.Expect = &e
+		},
+		"the pin in mixed case": func(q *FundingV9AnyMoveQuote) {
+			l := solver(q)
+			e := *l.Expect
+			e.Destination = "0xB070aee25ce435e3c6cbfd2376639f7e23358ecf"
+			l.Expect = &e
+		},
+		"less than the amount to the solver": func(q *FundingV9AnyMoveQuote) {
+			l := solver(q)
+			e := *l.Expect
+			l.SendRaw, e.AmountRaw = "9999999", "9999999"
+			l.Expect = &e
+		},
+		"the setup spent on the solver": func(q *FundingV9AnyMoveQuote) {
+			l := solver(q)
+			e := *l.Expect
+			l.SendRaw, e.AmountRaw = "10030001", "10030001"
+			l.Expect = &e
+		},
+		"a SendAsset amount other than sendRaw": func(q *FundingV9AnyMoveQuote) {
+			l := solver(q)
+			e := *l.Expect
+			e.AmountRaw = "10000000"
+			l.Expect = &e
+		},
+		"a signed leg with no expected document": func(q *FundingV9AnyMoveQuote) { q.Legs[2].Expect = nil },
+		"an unknown document kind": func(q *FundingV9AnyMoveQuote) {
+			e := *q.Legs[0].Expect
+			e.Kind = "permit"
+			q.Legs[0].Expect = &e
+		},
+		"a signature count that is not the signed legs'": func(q *FundingV9AnyMoveQuote) { q.Signatures = 2 },
+		"legs out of order":                 func(q *FundingV9AnyMoveQuote) { q.Legs[0].Index, q.Legs[1].Index = 1, 0 },
+		"an unknown signer":                 func(q *FundingV9AnyMoveQuote) { q.Legs[0].Signer = "arca" },
+		"a leg sending more than the debit": func(q *FundingV9AnyMoveQuote) { q.Legs[0].SendRaw = "11030001" },
+	}
+	for name, mutate := range cases {
+		q := movesAnyQuote(t)
+		mutate(&q)
+		if err := CheckFundingV9AnyMoveQuote(q); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+		if _, err := FundingV9AnyMoveRequestFromQuote("req", FundingV9TradingEnd("hyperliquid", "obj_hl"), FundingV9TradingEnd("gll", "obj_at"), q); err == nil {
+			t.Errorf("%s: a request was made", name)
+		}
+	}
+}
+
+func TestCheckFundingV9MoveOwnerActionMatchesTheReviewedLeg(t *testing.T) {
+	q := movesAnyQuote(t)
+	var adm FundingV9MoveAdmission
+	if err := json.Unmarshal(readMovesAnyFixture(t, "admission-waiting.json"), &adm); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckFundingV9MoveOwnerAction(q, *adm.OwnerAction); err != nil {
+		t.Fatal(err)
+	}
+	other := *adm.OwnerAction
+	one := 1
+	other.LegIndex = &one
+	if CheckFundingV9MoveOwnerAction(q, other) == nil {
+		t.Error("an action for leg 1 carrying leg 0's document was accepted")
+	}
+	changed := *adm.OwnerAction
+	e := *changed.Expect
+	e.AmountRaw = "11030001"
+	changed.Expect = &e
+	if CheckFundingV9MoveOwnerAction(q, changed) == nil {
+		t.Error("a changed amount was accepted")
+	}
+	noLeg := *adm.OwnerAction
+	noLeg.LegIndex = nil
+	if CheckFundingV9MoveOwnerAction(q, noLeg) == nil {
+		t.Error("a revision 10 action was accepted as a leg")
+	}
+}
+
+// A move between any two ends is listed once in the snapshot's operations,
+// with its move; the owner action is not there.
+func TestFundingV9WalletOperationCarriesTheMove(t *testing.T) {
+	var row FundingV9WalletOperation
+	if err := json.Unmarshal(readMovesAnyFixture(t, "wallet-operation.json"), &row); err != nil {
+		t.Fatal(err)
+	}
+	if row.Kind != "move" || row.Stage != "stopped" || row.Move == nil || len(row.Move.Legs) != 3 || row.Move.RestsIn == nil || row.Move.RestsIn.Place != "your_wallet" {
+		t.Fatalf("row %+v", row)
+	}
+}
+
+func TestFundingV9MoveFinishAndMoveBack(t *testing.T) {
+	var bodies = map[string]map[string]any{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		var body map[string]any
+		_ = json.Unmarshal(raw, &body)
+		bodies[strings.TrimPrefix(r.URL.Path, "/api/v1/custody/v9/funding/")] = body
+		w.Header().Set("Content-Type", "application/json")
+		w.Write(append(append([]byte(`{"success":true,"data":`), readMovesAnyFixture(t, "admission-stopped.json")...), '}'))
+	}))
+	defer srv.Close()
+	a := &Arca{client: newHTTPClient(clientConfig{baseURL: srv.URL + "/api/v1", credential: "fixture"}), resolvedRealmID: "realm"}
+	ctx := context.Background()
+	id := "opr_01jfmoveany0000000000000"
+	if _, err := a.FinishFundingV9Move(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if b := bodies["moves/"+id+"/finish"]; len(b) != 1 || b["realmId"] != "realm" {
+		t.Fatalf("finish body %v", b)
+	}
+	if _, err := a.FinishFundingV9Move(ctx, "opr_other"); err == nil {
+		t.Fatal("an answer for another move was accepted")
+	}
+	req, err := FundingV9AnyMoveRequestFromQuote("req-back", FundingV9TradingEnd("hyperliquid", "obj_hl2"), FundingV9TradingEnd("hyperliquid", "obj_hl"), movesAnyQuote(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.BackOf = id
+	if _, err := a.CreateFundingV9AnyMove(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	if bodies["moves"]["backOf"] != id {
+		t.Fatalf("create body %v", bodies["moves"])
+	}
+	var m FundingV9MoveState
+	if err := json.Unmarshal([]byte(`{"backOf":"opr_a","movedBackBy":"opr_b"}`), &m); err != nil || m.BackOf != "opr_a" || m.MovedBackBy != "opr_b" {
+		t.Fatalf("move %+v err %v", m, err)
+	}
+}
+
+// A snapshot row may carry each leg's sendRaw and expect and the waiting
+// leg's owner action; all are read when present, so an app can follow a move
+// from the stream alone.
+func TestFundingV9WalletOperationReadsAWaitingMoveWhole(t *testing.T) {
+	var row FundingV9WalletOperation
+	if err := json.Unmarshal(readMovesAnyFixture(t, "wallet-operation-waiting.json"), &row); err != nil {
+		t.Fatal(err)
+	}
+	if row.Move == nil || row.Move.Legs[1].SendRaw != "10030000" || row.Move.Legs[1].Expect == nil || row.Move.Legs[1].Expect.Destination != FundingV9MoveSolverAddress {
+		t.Fatalf("move %+v", row.Move)
+	}
+	if row.OwnerAction == nil || row.OwnerAction.LegIndex == nil || *row.OwnerAction.LegIndex != 0 {
+		t.Fatalf("owner action %+v", row.OwnerAction)
+	}
+	if err := CheckFundingV9MoveOwnerAction(movesAnyQuote(t), *row.OwnerAction); err != nil {
+		t.Fatal(err)
+	}
+	var bare FundingV9WalletOperation
+	if err := json.Unmarshal(readMovesAnyFixture(t, "wallet-operation.json"), &bare); err != nil || bare.OwnerAction != nil || bare.Move.Legs[0].Expect != nil {
+		t.Fatalf("row %+v err %v", bare, err)
+	}
+}

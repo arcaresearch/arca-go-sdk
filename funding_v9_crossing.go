@@ -15,6 +15,10 @@ import (
 // 403 V9_MOVE_ROUTE_DISABLED.
 
 // FundingV9RouteCashToCash is the crossing, in both directions.
+//
+// Deprecated: withdrawn for new apps by moves contract revision 11. Use a
+// move between any two ends (QuoteFundingV9AnyMove); this stays served,
+// unchanged, until revision 10 apps have moved, then it is removed.
 const FundingV9RouteCashToCash = "cash_to_cash"
 
 // Crossing directions (FundingV9CrossingMove.Direction, FundingV9CashRoutePreview.Direction).
@@ -55,6 +59,10 @@ const (
 // direction is not live; each direction goes live on its own, and a quote or
 // admission in a direction that is not live is 403 V9_MOVE_ROUTE_DISABLED
 // (an *ArcaError with that Code, never a token refresh).
+//
+// Deprecated: withdrawn for new apps by moves contract revision 11. Use a
+// move between any two ends (QuoteFundingV9AnyMove); this stays served,
+// unchanged, until revision 10 apps have moved, then it is removed.
 type FundingV9CashRoutePreview struct {
 	Route           string `json:"route"`
 	Direction       string `json:"direction"`
@@ -85,6 +93,10 @@ type FundingV9CashRoutePreview struct {
 // and network_gas; out of ATLAS transfer_service, circle_bridge and
 // network_gas. A cost Arca pays with no estimate yet has AmountRaw "" (show
 // it as not yet known, never as 0); a deducted cost always has an amount.
+//
+// Deprecated: withdrawn for new apps by moves contract revision 11. Use a
+// move between any two ends (QuoteFundingV9AnyMove); this stays served,
+// unchanged, until revision 10 apps have moved, then it is removed.
 type FundingV9CrossingFee struct {
 	Name      string `json:"name"`
 	AmountRaw string `json:"amountRaw"`
@@ -95,6 +107,10 @@ type FundingV9CrossingFee struct {
 // FundingV9CrossingQuote is a crossing quote's own terms (FundingV9MoveQuote.Crossing).
 // The arrival is in CurrencyOut, never the quote's Currency. A bounds-only
 // quote (no amount asked) carries the route's live maximum here too.
+//
+// Deprecated: withdrawn for new apps by moves contract revision 11. Use a
+// move between any two ends (QuoteFundingV9AnyMove); this stays served,
+// unchanged, until revision 10 apps have moved, then it is removed.
 type FundingV9CrossingQuote struct {
 	Direction             string                 `json:"direction"`
 	CurrencyIn            string                 `json:"currencyIn"`
@@ -191,6 +207,10 @@ type FundingV9CrossingOwnerAction struct {
 // ATLAS Cash by atlasWallet), the amount, fees, expiry and the reviewed
 // MinimumOutRaw, which a crossing requires. It refuses a quote that is not a
 // crossing, carries a refusal or has no amount.
+//
+// Deprecated: withdrawn for new apps by moves contract revision 11. Use a
+// move between any two ends (QuoteFundingV9AnyMove); this stays served,
+// unchanged, until revision 10 apps have moved, then it is removed.
 func FundingV9CrossingMoveRequestFromQuote(requestID, cashArcaID, atlasWallet string, q FundingV9MoveQuote) (FundingV9MoveRequest, error) {
 	c := q.Crossing
 	if strings.TrimSpace(requestID) == "" || cashArcaID == "" || !fundingAtlasAddress(atlasWallet) || q.Route != FundingV9RouteCashToCash ||

@@ -60,6 +60,15 @@ type FundingV9AtlasOwnerAction struct {
 	Notice    string          `json:"notice"`
 	// Crossing is present on an out-of-ATLAS crossing's exit.
 	Crossing *FundingV9CrossingOwnerAction `json:"crossing,omitempty"`
+	// LegIndex names the leg of a move between any two ends that waits for
+	// this signature (answer with SubmitFundingV9MoveLegSignature). Its
+	// TypedData is what that leg's signer signs: a V9 Move, the transfer
+	// service's SendAsset, or an ATLAS transfer; Request may be absent. Nil on
+	// the other moves.
+	LegIndex *int `json:"legIndex,omitempty"`
+	// Expect repeats that leg's expected document from the quote
+	// (CheckFundingV9MoveOwnerAction).
+	Expect *FundingV9MoveLegExpect `json:"expect,omitempty"`
 }
 
 type FundingV9MoveSignatureRequest struct {

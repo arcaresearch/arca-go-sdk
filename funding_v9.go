@@ -509,6 +509,9 @@ type FundingV9MoveQuote struct {
 	Refusal             *FundingV9MoveRefusal `json:"refusal,omitempty"`
 	// Crossing is a cash_to_cash quote's own terms: the arrival is in
 	// Crossing.CurrencyOut, never Currency.
+	//
+	// Deprecated: the crossing's quote is withdrawn for new apps by moves
+	// contract revision 11 (QuoteFundingV9AnyMove).
 	Crossing *FundingV9CrossingQuote `json:"crossing,omitempty"`
 }
 
@@ -533,6 +536,9 @@ type FundingV9MoveRequest struct {
 	SetupDeadline    int64                `json:"setupDeadline,omitempty"`
 	// MinimumOutRaw is the reviewed crossing minimum; required on a
 	// cash_to_cash move and refused on any other.
+	//
+	// Deprecated: the crossing is withdrawn for new apps by moves contract
+	// revision 11 (CreateFundingV9AnyMove).
 	MinimumOutRaw string `json:"minimumOutRaw,omitempty"`
 }
 
@@ -594,6 +600,21 @@ type FundingV9MoveState struct {
 	Consent *FundingV9MoveConsent `json:"consent,omitempty"`
 	// Crossing is a cash_to_cash move's own detail.
 	Crossing *FundingV9CrossingMove `json:"crossing,omitempty"`
+
+	// A move between any two ends (moves contract revision 11,
+	// funding_v9_moves_any.go) carries these instead of Route, the activation
+	// fields and Steps. Its From and To decode the end objects ({kind, venue,
+	// arcaId}) into Kind, Venue and ArcaID. Legs lists its steps in order;
+	// RestsIn is set once it is stopped.
+	Fee            *FundingV9MoveFee     `json:"fee,omitempty"`
+	TypicalSeconds int64                 `json:"typicalSeconds,omitempty"`
+	MaxSeconds     int64                 `json:"maxSeconds,omitempty"`
+	Legs           []FundingV9MoveLeg    `json:"legs,omitempty"`
+	RestsIn        *FundingV9MoveRestsIn `json:"restsIn,omitempty"`
+	// BackOf is set on a Move back: the stopped move it moves back.
+	// MovedBackBy is set on a stopped move once it was moved back.
+	BackOf      string `json:"backOf,omitempty"`
+	MovedBackBy string `json:"movedBackBy,omitempty"`
 }
 
 // FundingV9MoveConsent is a send's current consent. Attempt counts the
@@ -675,16 +696,20 @@ func (a *Arca) RetireFundingV9Move(ctx context.Context, r FundingV9MoveRequest) 
 		return admission, false, err
 	}
 	r.RealmID = realm
+	return a.retireFundingV9Move(ctx, r.RequestID, r)
+}
+
+func (a *Arca) retireFundingV9Move(ctx context.Context, requestID string, body any) (admission FundingV9MoveAdmission, retired bool, err error) {
 	var out struct {
 		Status      string                  `json:"status"`
 		RequestID   string                  `json:"requestId"`
 		OperationID string                  `json:"operationId"`
 		Admission   *FundingV9MoveAdmission `json:"admission,omitempty"`
 	}
-	if err = a.client.post(ctx, "/custody/v9/funding/moves/retire", r, &out); err != nil {
+	if err = a.client.post(ctx, "/custody/v9/funding/moves/retire", body, &out); err != nil {
 		return admission, false, err
 	}
-	if out.RequestID != r.RequestID || out.OperationID == "" {
+	if out.RequestID != requestID || out.OperationID == "" {
 		return admission, false, fmt.Errorf("arca: move retirement identity mismatch")
 	}
 	switch {
@@ -966,6 +991,15 @@ type FundingV9WalletOperation struct {
 	Arrival          *FundingV9DepositArrival `json:"arrival,omitempty"`
 	ExpiresAt        int64                    `json:"expiresAt,omitempty"`
 	SweepOperationID string                   `json:"sweepOperationId,omitempty"`
+	// Move is set on a move between any two ends (moves contract revision
+	// 11), listed once here whatever its ends, exactly as its admission
+	// carries it (legs, restsIn). The owner action is not in the snapshot:
+	// at stage waiting_for_signature, read it with GetFundingV9Move.
+	Move *FundingV9MoveState `json:"move,omitempty"`
+	// OwnerAction is the waiting leg's owner action, should the snapshot
+	// carry it. Contract revision 11 leaves it out of the snapshot; when nil
+	// at stage waiting_for_signature, read GetFundingV9Move.
+	OwnerAction *FundingV9AtlasOwnerAction `json:"ownerAction,omitempty"`
 }
 
 // FundingV9DepositSource names where a deposit comes from as the product
@@ -1160,6 +1194,9 @@ type FundingV9WalletSnapshot struct {
 	Atlas        *FundingV9WalletAtlas        `json:"atlas,omitempty"`
 	// CashRoutes are the routes between the owner's two Cash accounts,
 	// present whenever CashBalances carries both sides (funding_v9_crossing.go).
+	//
+	// Deprecated: withdrawn for new apps by moves contract revision 11; a
+	// move between any two ends never names a route between the Cash sides.
 	CashRoutes []FundingV9CashRoutePreview     `json:"cashRoutes,omitempty"`
 	Accounts   []FundingV9WalletTradingAccount `json:"accounts"`
 	Moving     []FundingV9WalletMoving         `json:"moving"`
