@@ -615,6 +615,12 @@ type FundingV9MoveState struct {
 	// MovedBackBy is set on a stopped move once it was moved back.
 	BackOf      string `json:"backOf,omitempty"`
 	MovedBackBy string `json:"movedBackBy,omitempty"`
+	// Offers is what a stopped move that has not been moved back offers:
+	// "finish" (FinishFundingV9Move) and "move_back" (a new move with
+	// BackOf). ["finish"] alone while the money rests in the owner's own
+	// HyperCore address. Nil when absent: the move offers nothing, never both.
+	// Treat a value you do not know as not offered.
+	Offers []string `json:"offers,omitempty"`
 }
 
 // FundingV9MoveConsent is a send's current consent. Attempt counts the

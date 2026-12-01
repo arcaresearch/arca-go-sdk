@@ -62,6 +62,12 @@ const (
 	FundingV9MoveSignerAtlasWallet = "your ATLAS wallet"
 )
 
+// What a stopped move offers (FundingV9MoveState.Offers).
+const (
+	FundingV9MoveOfferFinish   = "finish"
+	FundingV9MoveOfferMoveBack = "move_back"
+)
+
 // Where a stopped move's money rests (FundingV9MoveRestsIn.Place).
 const (
 	FundingV9MoveRestsInCash       = "cash"

@@ -498,3 +498,28 @@ func TestFundingV9MoveOwnerActionDocumentAndServiceTransfer(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A stopped move says what it offers; absent means nothing, never both.
+func TestFundingV9MoveOffers(t *testing.T) {
+	var stopped, waiting FundingV9MoveAdmission
+	if err := json.Unmarshal(readMovesAnyFixture(t, "admission-stopped.json"), &stopped); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(readMovesAnyFixture(t, "admission-waiting.json"), &waiting); err != nil {
+		t.Fatal(err)
+	}
+	if got := stopped.Operation.Move.Offers; len(got) != 1 || got[0] != FundingV9MoveOfferFinish {
+		t.Fatalf("offers %v", got)
+	}
+	if waiting.Operation.Move.Offers != nil {
+		t.Fatalf("a waiting move offers %v", waiting.Operation.Move.Offers)
+	}
+	var row FundingV9WalletOperation
+	if err := json.Unmarshal(readMovesAnyFixture(t, "wallet-operation.json"), &row); err != nil || len(row.Move.Offers) != 1 {
+		t.Fatalf("row %+v err %v", row.Move, err)
+	}
+	var later FundingV9MoveState
+	if err := json.Unmarshal([]byte(`{"offers":["finish","move_back","split"]}`), &later); err != nil || len(later.Offers) != 3 || later.Offers[2] != "split" {
+		t.Fatalf("move %+v err %v", later, err)
+	}
+}
