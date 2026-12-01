@@ -168,12 +168,26 @@ type FundingV9MoveQuoteLeg struct {
 // v9_move, hypercore_send_asset or atlas_transfer; Destination, the address
 // it pays (lowercase); Token; AmountRaw in micro-USD. The same Expect is on
 // the OwnerAction for that leg. For the SendAsset, the app converts AmountRaw
-// to the document's decimal amount before comparing.
+// to the document's decimal amount before comparing. From is the source the
+// user reviewed.
 type FundingV9MoveLegExpect struct {
-	Kind        string `json:"kind"`
-	Destination string `json:"destination"`
-	Token       string `json:"token"`
-	AmountRaw   string `json:"amountRaw"`
+	Kind        string               `json:"kind"`
+	Destination string               `json:"destination"`
+	Token       string               `json:"token"`
+	AmountRaw   string               `json:"amountRaw"`
+	From        FundingV9MoveLegFrom `json:"from"`
+}
+
+// FundingV9MoveLegFrom is a signed leg's source. On a v9_move, ArcaID and
+// LocalID: check the document's from.localId against the local id of the
+// account the app showed by that ArcaID. On an atlas_transfer, Address, the
+// paying account: check it against the prepared request's source. Empty on
+// the SendAsset, whose source is the signer's own address. A field the
+// server omits is "".
+type FundingV9MoveLegFrom struct {
+	ArcaID  string `json:"arcaId,omitempty"`
+	LocalID string `json:"localId,omitempty"`
+	Address string `json:"address,omitempty"`
 }
 
 // Kinds of signed leg document (FundingV9MoveLegExpect.Kind).
@@ -189,15 +203,17 @@ const (
 // fail closed until a pin update ships.
 const FundingV9MoveSolverAddress = "0xb070aee25ce435e3c6cbfd2376639f7e23358ecf"
 
-// CheckFundingV9AnyMoveQuote refuses a quote a signing app must not act on:
-// no legs, legs out of order, a signer that is not none, you or "your ATLAS
-// wallet", a signed leg with no Expect or of an unknown kind, a signature
-// count that is not the signed legs', a leg sending more than DebitRaw, and,
+// CheckFundingV9AnyMoveQuote refuses a quote for a move from the given end
+// that a signing app must not act on: no legs, legs out of order, a signer
+// that is not none, you or "your ATLAS wallet", a signed leg with no Expect
+// or of an unknown kind, a v9_move leg whose Expect.From is not the move's
+// source (ArcaID other than from's, or no LocalID), a signature count that is
+// not the signed legs', a leg sending more than DebitRaw, and,
 // on the leg that pays the solver, a destination other than
 // FundingV9MoveSolverAddress, an Expect amount other than SendRaw, or a
 // SendRaw outside AmountRaw ≤ SendRaw ≤ DebitRaw − Fee.OneTimeSetupRaw (a
 // better price stays in Cash).
-func CheckFundingV9AnyMoveQuote(q FundingV9AnyMoveQuote) error {
+func CheckFundingV9AnyMoveQuote(from FundingV9MoveEnd, q FundingV9AnyMoveQuote) error {
 	fail := func(why string) error { return fmt.Errorf("arca: refused move quote: %s", why) }
 	amount, ok := fundingAtlasRaw(q.AmountRaw)
 	debit, debitOK := fundingAtlasRaw(q.DebitRaw)
@@ -226,6 +242,9 @@ func CheckFundingV9AnyMoveQuote(q FundingV9AnyMoveQuote) error {
 		if e == nil || !fundingV9MoveExpectValid(*e) {
 			return fail(fmt.Sprintf("leg %d expected document", i))
 		}
+		if e.Kind == FundingV9MoveExpectV9Move && (e.From.ArcaID == "" || e.From.ArcaID != from.ArcaID || e.From.LocalID == "") {
+			return fail(fmt.Sprintf("leg %d is not from the move's source", i))
+		}
 		if e.Kind == FundingV9MoveExpectHyperCoreSendAsset {
 			if e.Destination != FundingV9MoveSolverAddress || e.AmountRaw != leg.SendRaw ||
 				send.Cmp(amount) < 0 || send.Cmp(new(big.Int).Sub(debit, setup)) > 0 {
@@ -250,12 +269,13 @@ func fundingV9MoveExpectValid(e FundingV9MoveLegExpect) bool {
 }
 
 // CheckFundingV9MoveOwnerAction refuses an owner action that is not the
-// reviewed quote's: no LegIndex, a leg the quote does not sign, or an Expect
-// that differs from that leg's (a solver leg is checked against the pin
-// again). Run it, then check the TypedData against the Expect and your own
-// pins, before asking the user to sign.
-func CheckFundingV9MoveOwnerAction(q FundingV9AnyMoveQuote, a FundingV9AtlasOwnerAction) error {
-	if err := CheckFundingV9AnyMoveQuote(q); err != nil {
+// reviewed quote's, for a move from the given end: no LegIndex, a leg the
+// quote does not sign, or an Expect (its From included) that differs from
+// that leg's. Run it, then check the TypedData against the Expect (and an
+// atlas_transfer's Request against Expect.From.Address) and your own pins,
+// before asking the user to sign.
+func CheckFundingV9MoveOwnerAction(from FundingV9MoveEnd, q FundingV9AnyMoveQuote, a FundingV9AtlasOwnerAction) error {
+	if err := CheckFundingV9AnyMoveQuote(from, q); err != nil {
 		return err
 	}
 	if a.LegIndex == nil || *a.LegIndex < 0 || *a.LegIndex >= len(q.Legs) {
@@ -313,7 +333,7 @@ func FundingV9AnyMoveRequestFromQuote(requestID string, from, to FundingV9MoveEn
 		new(big.Int).Add(amount, fee).Cmp(debit) != 0 {
 		return fail()
 	}
-	if err := CheckFundingV9AnyMoveQuote(q); err != nil {
+	if err := CheckFundingV9AnyMoveQuote(from, q); err != nil {
 		return FundingV9AnyMoveRequest{}, err
 	}
 	return FundingV9AnyMoveRequest{RequestID: requestID, Ends: FundingV9MoveEndsAny, From: from, To: to,

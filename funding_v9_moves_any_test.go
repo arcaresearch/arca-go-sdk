@@ -60,7 +60,7 @@ func TestFundingV9AnyMoveRequestFromQuoteRefusesInconsistentTerms(t *testing.T) 
 		t.Fatal(err)
 	}
 	cash, atlas := FundingV9CashEnd(), FundingV9TradingEnd("gll", "obj_at")
-	if _, err := FundingV9AnyMoveRequestFromQuote("req", cash, atlas, good); err != nil {
+	if _, err := FundingV9AnyMoveRequestFromQuote("req", movesAnyHL, atlas, good); err != nil {
 		t.Fatal(err)
 	}
 	cases := map[string]func(*FundingV9AnyMoveQuote){
@@ -75,7 +75,7 @@ func TestFundingV9AnyMoveRequestFromQuoteRefusesInconsistentTerms(t *testing.T) 
 		q := good
 		q.Legs = append([]FundingV9MoveQuoteLeg(nil), good.Legs...)
 		mutate(&q)
-		if _, err := FundingV9AnyMoveRequestFromQuote("req", cash, atlas, q); err == nil {
+		if _, err := FundingV9AnyMoveRequestFromQuote("req", movesAnyHL, atlas, q); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
@@ -215,6 +215,8 @@ func TestFundingV9AnyMoveRoutesSendTheContractBodies(t *testing.T) {
 	}
 }
 
+var movesAnyHL = FundingV9TradingEnd("hyperliquid", "obj_hl")
+
 func movesAnyQuote(t *testing.T) FundingV9AnyMoveQuote {
 	t.Helper()
 	var q FundingV9AnyMoveQuote
@@ -226,7 +228,7 @@ func movesAnyQuote(t *testing.T) FundingV9AnyMoveQuote {
 
 // The contract's invariant on the leg that pays the solver, and its pin.
 func TestCheckFundingV9AnyMoveQuoteBackstopsTheSolverLeg(t *testing.T) {
-	if err := CheckFundingV9AnyMoveQuote(movesAnyQuote(t)); err != nil {
+	if err := CheckFundingV9AnyMoveQuote(movesAnyHL, movesAnyQuote(t)); err != nil {
 		t.Fatal(err)
 	}
 	solver := func(q *FundingV9AnyMoveQuote) *FundingV9MoveQuoteLeg { return &q.Legs[1] }
@@ -271,11 +273,21 @@ func TestCheckFundingV9AnyMoveQuoteBackstopsTheSolverLeg(t *testing.T) {
 		"legs out of order":                 func(q *FundingV9AnyMoveQuote) { q.Legs[0].Index, q.Legs[1].Index = 1, 0 },
 		"an unknown signer":                 func(q *FundingV9AnyMoveQuote) { q.Legs[0].Signer = "arca" },
 		"a leg sending more than the debit": func(q *FundingV9AnyMoveQuote) { q.Legs[0].SendRaw = "11030001" },
+		"a V9 Move from another of the owner's accounts": func(q *FundingV9AnyMoveQuote) {
+			e := *q.Legs[0].Expect
+			e.From.ArcaID = "obj_other"
+			q.Legs[0].Expect = &e
+		},
+		"a V9 Move with no local id": func(q *FundingV9AnyMoveQuote) {
+			e := *q.Legs[0].Expect
+			e.From.LocalID = ""
+			q.Legs[0].Expect = &e
+		},
 	}
 	for name, mutate := range cases {
 		q := movesAnyQuote(t)
 		mutate(&q)
-		if err := CheckFundingV9AnyMoveQuote(q); err == nil {
+		if err := CheckFundingV9AnyMoveQuote(movesAnyHL, q); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 		if _, err := FundingV9AnyMoveRequestFromQuote("req", FundingV9TradingEnd("hyperliquid", "obj_hl"), FundingV9TradingEnd("gll", "obj_at"), q); err == nil {
@@ -290,25 +302,38 @@ func TestCheckFundingV9MoveOwnerActionMatchesTheReviewedLeg(t *testing.T) {
 	if err := json.Unmarshal(readMovesAnyFixture(t, "admission-waiting.json"), &adm); err != nil {
 		t.Fatal(err)
 	}
-	if err := CheckFundingV9MoveOwnerAction(q, *adm.OwnerAction); err != nil {
+	if err := CheckFundingV9MoveOwnerAction(movesAnyHL, q, *adm.OwnerAction); err != nil {
 		t.Fatal(err)
 	}
 	other := *adm.OwnerAction
 	one := 1
 	other.LegIndex = &one
-	if CheckFundingV9MoveOwnerAction(q, other) == nil {
+	if CheckFundingV9MoveOwnerAction(movesAnyHL, q, other) == nil {
 		t.Error("an action for leg 1 carrying leg 0's document was accepted")
 	}
 	changed := *adm.OwnerAction
 	e := *changed.Expect
 	e.AmountRaw = "11030001"
 	changed.Expect = &e
-	if CheckFundingV9MoveOwnerAction(q, changed) == nil {
+	if CheckFundingV9MoveOwnerAction(movesAnyHL, q, changed) == nil {
 		t.Error("a changed amount was accepted")
+	}
+	swapped := *adm.OwnerAction
+	se := *swapped.Expect
+	se.From.LocalID = "0x08"
+	swapped.Expect = &se
+	if CheckFundingV9MoveOwnerAction(movesAnyHL, q, swapped) == nil {
+		t.Error("an action from another local id was accepted")
+	}
+	if CheckFundingV9MoveOwnerAction(FundingV9TradingEnd("hyperliquid", "obj_other"), q, *adm.OwnerAction) == nil {
+		t.Error("a quote checked against another source was accepted")
+	}
+	if adm.OwnerAction.Expect.From.ArcaID != "obj_hl" || adm.OwnerAction.Expect.From.LocalID == "" {
+		t.Errorf("from %+v", adm.OwnerAction.Expect.From)
 	}
 	noLeg := *adm.OwnerAction
 	noLeg.LegIndex = nil
-	if CheckFundingV9MoveOwnerAction(q, noLeg) == nil {
+	if CheckFundingV9MoveOwnerAction(movesAnyHL, q, noLeg) == nil {
 		t.Error("a revision 10 action was accepted as a leg")
 	}
 }
@@ -348,7 +373,7 @@ func TestFundingV9MoveFinishAndMoveBack(t *testing.T) {
 	if _, err := a.FinishFundingV9Move(ctx, "opr_other"); err == nil {
 		t.Fatal("an answer for another move was accepted")
 	}
-	req, err := FundingV9AnyMoveRequestFromQuote("req-back", FundingV9TradingEnd("hyperliquid", "obj_hl2"), FundingV9TradingEnd("hyperliquid", "obj_hl"), movesAnyQuote(t))
+	req, err := FundingV9AnyMoveRequestFromQuote("req-back", movesAnyHL, FundingV9TradingEnd("hyperliquid", "obj_hl2"), movesAnyQuote(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -379,7 +404,7 @@ func TestFundingV9WalletOperationReadsAWaitingMoveWhole(t *testing.T) {
 	if row.OwnerAction == nil || row.OwnerAction.LegIndex == nil || *row.OwnerAction.LegIndex != 0 {
 		t.Fatalf("owner action %+v", row.OwnerAction)
 	}
-	if err := CheckFundingV9MoveOwnerAction(movesAnyQuote(t), *row.OwnerAction); err != nil {
+	if err := CheckFundingV9MoveOwnerAction(movesAnyHL, movesAnyQuote(t), *row.OwnerAction); err != nil {
 		t.Fatal(err)
 	}
 	var bare FundingV9WalletOperation
@@ -392,11 +417,11 @@ func TestFundingV9WalletOperationReadsAWaitingMoveWhole(t *testing.T) {
 // its typed data, so the existing ATLAS check verifies the pair.
 func TestFundingV9AtlasTransferLegOwnerActionKeepsItsRequest(t *testing.T) {
 	var a FundingV9AtlasOwnerAction
-	raw := `{"legIndex":2,"request":{"action":"transfer","txId":"0x01"},"typedData":{"primaryType":"AtlasTransaction"},"expect":{"kind":"atlas_transfer","destination":"0x2222222222222222222222222222222222222222","token":"USDT","amountRaw":"10000000"},"notice":"n"}`
+	raw := `{"legIndex":2,"request":{"action":"transfer","txId":"0x01"},"typedData":{"primaryType":"AtlasTransaction"},"expect":{"kind":"atlas_transfer","destination":"0x2222222222222222222222222222222222222222","token":"USDT","amountRaw":"10000000","from":{"address":"0x4444444444444444444444444444444444444444"}},"notice":"n"}`
 	if err := json.Unmarshal([]byte(raw), &a); err != nil || a.LegIndex == nil || *a.LegIndex != 2 || !strings.Contains(string(a.Request), `"txId":"0x01"`) {
 		t.Fatalf("action %+v err %v", a, err)
 	}
-	if err := CheckFundingV9MoveOwnerAction(movesAnyQuote(t), a); err != nil {
+	if err := CheckFundingV9MoveOwnerAction(movesAnyHL, movesAnyQuote(t), a); err != nil {
 		t.Fatal(err)
 	}
 }
