@@ -387,3 +387,16 @@ func TestFundingV9WalletOperationReadsAWaitingMoveWhole(t *testing.T) {
 		t.Fatalf("row %+v err %v", bare, err)
 	}
 }
+
+// An atlas_transfer leg's owner action carries the revision 10 request beside
+// its typed data, so the existing ATLAS check verifies the pair.
+func TestFundingV9AtlasTransferLegOwnerActionKeepsItsRequest(t *testing.T) {
+	var a FundingV9AtlasOwnerAction
+	raw := `{"legIndex":2,"request":{"action":"transfer","txId":"0x01"},"typedData":{"primaryType":"AtlasTransaction"},"expect":{"kind":"atlas_transfer","destination":"0x2222222222222222222222222222222222222222","token":"USDT","amountRaw":"10000000"},"notice":"n"}`
+	if err := json.Unmarshal([]byte(raw), &a); err != nil || a.LegIndex == nil || *a.LegIndex != 2 || !strings.Contains(string(a.Request), `"txId":"0x01"`) {
+		t.Fatalf("action %+v err %v", a, err)
+	}
+	if err := CheckFundingV9MoveOwnerAction(movesAnyQuote(t), a); err != nil {
+		t.Fatal(err)
+	}
+}

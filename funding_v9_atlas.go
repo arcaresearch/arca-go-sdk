@@ -63,7 +63,9 @@ type FundingV9AtlasOwnerAction struct {
 	// LegIndex names the leg of a move between any two ends that waits for
 	// this signature (answer with SubmitFundingV9MoveLegSignature). Its
 	// TypedData is what that leg's signer signs: a V9 Move, the transfer
-	// service's SendAsset, or an ATLAS transfer; Request may be absent. Nil on
+	// service's SendAsset, or an ATLAS transfer. Request is present on an
+	// atlas_transfer leg (the revision 10 shape, so the existing ATLAS check
+	// verifies the pair) and absent on the others. Nil on
 	// the other moves.
 	LegIndex *int `json:"legIndex,omitempty"`
 	// Expect repeats that leg's expected document from the quote
