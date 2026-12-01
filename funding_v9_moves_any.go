@@ -175,6 +175,11 @@ type FundingV9MoveQuoteLeg struct {
 	Signer  string                  `json:"signer"`
 	SendRaw string                  `json:"sendRaw"`
 	Expect  *FundingV9MoveLegExpect `json:"expect,omitempty"`
+	// DeliverRaw is present on a leg that pays the transfer service's solver
+	// (the SendAsset, and the ATLAS transfer to the service's account): what
+	// that leg must deliver, micro-USD. The whole AmountRaw, or on Cash to a
+	// Hyperliquid account only the shortfall drawn from ATLAS. "" when absent.
+	DeliverRaw string `json:"deliverRaw,omitempty"`
 	// EnableTradingFirst: a new ATLAS wallet signs the transfer service's
 	// Enable Trading on this leg (the HyperCore to ATLAS leg) before its
 	// SendAsset, two owner actions in turn on the same leg index. Signatures
@@ -238,11 +243,13 @@ const FundingV9MoveDocumentAtlasEnableTrading = "atlas_enable_trading"
 // or of an unknown kind, a v9_move leg whose Expect.From is not the move's
 // source (ArcaID other than from's, or no LocalID), an ExpectedRaw below
 // AmountRaw, a signature count that is not the signed legs' (an
-// EnableTradingFirst leg counting twice), a leg sending more than DebitRaw, and,
-// on the leg that pays the solver, a destination other than
-// FundingV9MoveSolverAddress, an Expect amount other than SendRaw, or a
-// SendRaw outside AmountRaw ≤ SendRaw ≤ DebitRaw − Fee.OneTimeSetupRaw (a
-// better price stays in Cash).
+// EnableTradingFirst leg counting twice), a leg sending more than DebitRaw, a
+// SendAsset paying anyone but FundingV9MoveSolverAddress or with an Expect
+// amount other than SendRaw, and, on every leg that pays the solver (the
+// SendAsset, and an atlas_transfer to FundingV9MoveAtlasServiceAccount), a
+// DeliverRaw above AmountRaw or a SendRaw outside DeliverRaw ≤ SendRaw ≤
+// DebitRaw − Fee.OneTimeSetupRaw. With no DeliverRaw the leg must deliver
+// AmountRaw (a better price stays in Cash).
 func CheckFundingV9AnyMoveQuote(from FundingV9MoveEnd, q FundingV9AnyMoveQuote) error {
 	fail := func(why string) error { return fmt.Errorf("arca: refused move quote: %s", why) }
 	amount, ok := fundingAtlasRaw(q.AmountRaw)
@@ -283,9 +290,19 @@ func CheckFundingV9AnyMoveQuote(from FundingV9MoveEnd, q FundingV9AnyMoveQuote) 
 		if e.Kind == FundingV9MoveExpectV9Move && (e.From.ArcaID == "" || e.From.ArcaID != from.ArcaID || e.From.LocalID == "") {
 			return fail(fmt.Sprintf("leg %d is not from the move's source", i))
 		}
-		if e.Kind == FundingV9MoveExpectHyperCoreSendAsset {
-			if e.Destination != FundingV9MoveSolverAddress || e.AmountRaw != leg.SendRaw ||
-				send.Cmp(amount) < 0 || send.Cmp(new(big.Int).Sub(debit, setup)) > 0 {
+		if e.Kind == FundingV9MoveExpectHyperCoreSendAsset && (e.Destination != FundingV9MoveSolverAddress || e.AmountRaw != leg.SendRaw) {
+			return fail(fmt.Sprintf("leg %d pays another solver", i))
+		}
+		if e.Kind == FundingV9MoveExpectHyperCoreSendAsset || (e.Kind == FundingV9MoveExpectAtlasTransfer && e.Destination == FundingV9MoveAtlasServiceAccount) {
+			deliver := amount
+			if leg.DeliverRaw != "" {
+				d, ok := fundingAtlasRaw(leg.DeliverRaw)
+				if !ok || d.Cmp(amount) > 0 {
+					return fail(fmt.Sprintf("leg %d delivers more than the amount", i))
+				}
+				deliver = d
+			}
+			if send.Cmp(deliver) < 0 || send.Cmp(new(big.Int).Sub(debit, setup)) > 0 {
 				return fail(fmt.Sprintf("leg %d pays the solver outside its bounds", i))
 			}
 		}

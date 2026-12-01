@@ -523,3 +523,52 @@ func TestFundingV9MoveOffers(t *testing.T) {
 		t.Fatalf("move %+v err %v", later, err)
 	}
 }
+
+// Every leg that pays the solver, the ATLAS-out transfer included, is held to
+// deliverRaw <= amountRaw and deliverRaw <= sendRaw <= debitRaw - setup; with
+// no deliverRaw it must deliver the whole amount.
+func TestCheckFundingV9AnyMoveQuoteBoundsEverySolverLeg(t *testing.T) {
+	q := movesAnyQuote(t)
+	if q.Legs[1].DeliverRaw != "10000000" {
+		t.Fatalf("leg %+v", q.Legs[1])
+	}
+	setSolver := func(q *FundingV9AnyMoveQuote, send, deliver string) {
+		e := *q.Legs[1].Expect
+		e.AmountRaw = send
+		q.Legs[1].Expect, q.Legs[1].SendRaw, q.Legs[1].DeliverRaw = &e, send, deliver
+	}
+	shortfall := movesAnyQuote(t)
+	setSolver(&shortfall, "4000000", "4000000")
+	if err := CheckFundingV9AnyMoveQuote(movesAnyHL, shortfall); err != nil {
+		t.Fatalf("a shortfall leg was refused: %v", err)
+	}
+	for name, mutate := range map[string]func(*FundingV9AnyMoveQuote){
+		"deliverRaw above the amount":     func(q *FundingV9AnyMoveQuote) { setSolver(q, "10030000", "10000001") },
+		"sendRaw below deliverRaw":        func(q *FundingV9AnyMoveQuote) { setSolver(q, "3999999", "4000000") },
+		"a short send with no deliverRaw": func(q *FundingV9AnyMoveQuote) { setSolver(q, "4000000", "") },
+		"a deliverRaw that is not raw":    func(q *FundingV9AnyMoveQuote) { setSolver(q, "10030000", "1.5") },
+	} {
+		bad := movesAnyQuote(t)
+		mutate(&bad)
+		if CheckFundingV9AnyMoveQuote(movesAnyHL, bad) == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	// The ATLAS-out transfer to the service's account is bounded the same way.
+	out := func(send, deliver string) FundingV9AnyMoveQuote {
+		q := movesAnyQuote(t)
+		e := *q.Legs[2].Expect
+		e.Destination, e.AmountRaw = FundingV9MoveAtlasServiceAccount, send
+		q.Legs[2].Expect, q.Legs[2].SendRaw, q.Legs[2].DeliverRaw = &e, send, deliver
+		return q
+	}
+	if err := CheckFundingV9AnyMoveQuote(movesAnyHL, out("10030000", "10000000")); err != nil {
+		t.Fatal(err)
+	}
+	if CheckFundingV9AnyMoveQuote(movesAnyHL, out("10030001", "10000000")) == nil {
+		t.Error("an ATLAS-out send above the debit less the setup was accepted")
+	}
+	if CheckFundingV9AnyMoveQuote(movesAnyHL, out("9999999", "")) == nil {
+		t.Error("an ATLAS-out send below the amount with no deliverRaw was accepted")
+	}
+}
