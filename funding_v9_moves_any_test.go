@@ -425,3 +425,76 @@ func TestFundingV9AtlasTransferLegOwnerActionKeepsItsRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestFundingV9AnyMoveQuoteReadsExpectedAndEnableTradingFirst(t *testing.T) {
+	q := movesAnyQuote(t)
+	if q.ExpectedRaw != "10000000" || q.Legs[1].EnableTradingFirst {
+		t.Fatalf("quote %+v", q)
+	}
+	low := movesAnyQuote(t)
+	low.ExpectedRaw = "9999999"
+	if CheckFundingV9AnyMoveQuote(movesAnyHL, low) == nil {
+		t.Error("an expected amount below the amount was accepted")
+	}
+	// A new wallet signs Enable Trading first on the HyperCore to ATLAS leg:
+	// one more signature.
+	fresh := movesAnyQuote(t)
+	fresh.Legs[1].EnableTradingFirst = true
+	if CheckFundingV9AnyMoveQuote(movesAnyHL, fresh) == nil {
+		t.Error("a signature count missing Enable Trading was accepted")
+	}
+	fresh.Signatures = 4
+	if err := CheckFundingV9AnyMoveQuote(movesAnyHL, fresh); err != nil {
+		t.Fatal(err)
+	}
+	one := 1
+	enable := FundingV9AtlasOwnerAction{LegIndex: &one, Document: FundingV9MoveDocumentAtlasEnableTrading,
+		Request: json.RawMessage(`{"action":"enableTrading"}`), TypedData: json.RawMessage(`{"primaryType":"X"}`), ExpiresAt: 1796001750}
+	if err := CheckFundingV9MoveOwnerAction(movesAnyHL, fresh, enable); err != nil {
+		t.Fatal(err)
+	}
+	if CheckFundingV9MoveOwnerAction(movesAnyHL, movesAnyQuote(t), enable) == nil {
+		t.Error("Enable Trading on a leg the quote does not mark was accepted")
+	}
+	noRequest := enable
+	noRequest.Request = nil
+	if CheckFundingV9MoveOwnerAction(movesAnyHL, fresh, noRequest) == nil {
+		t.Error("Enable Trading with no request was accepted")
+	}
+}
+
+func TestFundingV9MoveOwnerActionDocumentAndServiceTransfer(t *testing.T) {
+	q := movesAnyQuote(t)
+	var adm FundingV9MoveAdmission
+	if err := json.Unmarshal(readMovesAnyFixture(t, "admission-waiting.json"), &adm); err != nil {
+		t.Fatal(err)
+	}
+	if adm.OwnerAction.Document != "v9_move" || adm.OwnerAction.ExpiresAt != 1796001750 {
+		t.Fatalf("action %+v", adm.OwnerAction)
+	}
+	wrong := *adm.OwnerAction
+	wrong.Document = "atlas_transfer"
+	if CheckFundingV9MoveOwnerAction(movesAnyHL, q, wrong) == nil {
+		t.Error("a document other than the expected kind was accepted")
+	}
+	// An ATLAS transfer with no request is submitted by the transfer service:
+	// it may pay only the service's ATLAS account.
+	two := 2
+	expect := *q.Legs[2].Expect
+	relayed := FundingV9AtlasOwnerAction{LegIndex: &two, Document: "atlas_transfer", Expect: &expect, TypedData: json.RawMessage(`{"primaryType":"AtlasTransaction"}`)}
+	if CheckFundingV9MoveOwnerAction(movesAnyHL, q, relayed) == nil {
+		t.Error("a service-submitted transfer to a trading account was accepted")
+	}
+	relayed.Request = json.RawMessage(`{"action":"transfer"}`)
+	if err := CheckFundingV9MoveOwnerAction(movesAnyHL, q, relayed); err != nil {
+		t.Fatal(err)
+	}
+	service := movesAnyQuote(t)
+	se := *service.Legs[2].Expect
+	se.Destination = FundingV9MoveAtlasServiceAccount
+	service.Legs[2].Expect = &se
+	submitted := FundingV9AtlasOwnerAction{LegIndex: &two, Document: "atlas_transfer", Expect: &se, TypedData: json.RawMessage(`{"primaryType":"AtlasTransaction"}`)}
+	if err := CheckFundingV9MoveOwnerAction(movesAnyHL, service, submitted); err != nil {
+		t.Fatal(err)
+	}
+}

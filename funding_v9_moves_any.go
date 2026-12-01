@@ -137,7 +137,14 @@ type FundingV9AnyMoveQuoteRequest struct {
 // bound AmountRaw now, net of reservations. A field an older server omits
 // reads as its zero value.
 type FundingV9AnyMoveQuote struct {
-	AmountRaw      string           `json:"amountRaw"`
+	// AmountRaw is exactly what the destination receives when Arca's own
+	// transfer ends the move, and at least that when a solver's delivery
+	// ends it (ATLAS to a Hyperliquid account): it then receives between
+	// AmountRaw and ExpectedRaw.
+	AmountRaw string `json:"amountRaw"`
+	// ExpectedRaw is what the destination is expected to receive; equal to
+	// AmountRaw when Arca's own transfer ends the move. "" from an older server.
+	ExpectedRaw    string           `json:"expectedRaw"`
 	Currency       string           `json:"currency"`
 	Fee            FundingV9MoveFee `json:"fee"`
 	DebitRaw       string           `json:"debitRaw"`
@@ -162,6 +169,11 @@ type FundingV9MoveQuoteLeg struct {
 	Signer  string                  `json:"signer"`
 	SendRaw string                  `json:"sendRaw"`
 	Expect  *FundingV9MoveLegExpect `json:"expect,omitempty"`
+	// EnableTradingFirst: a new ATLAS wallet signs the transfer service's
+	// Enable Trading on this leg (the HyperCore to ATLAS leg) before its
+	// SendAsset, two owner actions in turn on the same leg index. Signatures
+	// counts both.
+	EnableTradingFirst bool `json:"enableTradingFirst,omitempty"`
 }
 
 // FundingV9MoveLegExpect is what a signed leg's document must say: Kind
@@ -203,12 +215,24 @@ const (
 // fail closed until a pin update ships.
 const FundingV9MoveSolverAddress = "0xb070aee25ce435e3c6cbfd2376639f7e23358ecf"
 
+// FundingV9MoveAtlasServiceAccount is the transfer service's ATLAS account,
+// the only recipient of an ATLAS transfer out of Main that the service submits
+// itself (the ATLAS to HyperCore leg, whose owner action has no Request).
+// Signing registry revision 7, atlasServiceTransfers[].toAccounts. It equals
+// the solver today but is a separate pin, so the two can diverge.
+const FundingV9MoveAtlasServiceAccount = "0xb070aee25ce435e3c6cbfd2376639f7e23358ecf"
+
+// Owner action documents (FundingV9AtlasOwnerAction.Document): the three
+// expected-document kinds, and the transfer service's Enable Trading.
+const FundingV9MoveDocumentAtlasEnableTrading = "atlas_enable_trading"
+
 // CheckFundingV9AnyMoveQuote refuses a quote for a move from the given end
 // that a signing app must not act on: no legs, legs out of order, a signer
 // that is not none, you or "your ATLAS wallet", a signed leg with no Expect
 // or of an unknown kind, a v9_move leg whose Expect.From is not the move's
-// source (ArcaID other than from's, or no LocalID), a signature count that is
-// not the signed legs', a leg sending more than DebitRaw, and,
+// source (ArcaID other than from's, or no LocalID), an ExpectedRaw below
+// AmountRaw, a signature count that is not the signed legs' (an
+// EnableTradingFirst leg counting twice), a leg sending more than DebitRaw, and,
 // on the leg that pays the solver, a destination other than
 // FundingV9MoveSolverAddress, an Expect amount other than SendRaw, or a
 // SendRaw outside AmountRaw ≤ SendRaw ≤ DebitRaw − Fee.OneTimeSetupRaw (a
@@ -220,6 +244,11 @@ func CheckFundingV9AnyMoveQuote(from FundingV9MoveEnd, q FundingV9AnyMoveQuote) 
 	setup, setupOK := fundingAtlasRaw(q.Fee.OneTimeSetupRaw)
 	if !ok || !debitOK || !setupOK || setup.Cmp(debit) > 0 {
 		return fail("amounts")
+	}
+	if q.ExpectedRaw != "" {
+		if expected, ok := fundingAtlasRaw(q.ExpectedRaw); !ok || expected.Cmp(amount) < 0 {
+			return fail("expected amount")
+		}
 	}
 	if len(q.Legs) == 0 {
 		return fail("no legs")
@@ -238,6 +267,9 @@ func CheckFundingV9AnyMoveQuote(from FundingV9MoveEnd, q FundingV9AnyMoveQuote) 
 			return fail(fmt.Sprintf("leg %d signer", i))
 		}
 		signed++
+		if leg.EnableTradingFirst {
+			signed++
+		}
 		e := leg.Expect
 		if e == nil || !fundingV9MoveExpectValid(*e) {
 			return fail(fmt.Sprintf("leg %d expected document", i))
@@ -270,10 +302,16 @@ func fundingV9MoveExpectValid(e FundingV9MoveLegExpect) bool {
 
 // CheckFundingV9MoveOwnerAction refuses an owner action that is not the
 // reviewed quote's, for a move from the given end: no LegIndex, a leg the
-// quote does not sign, or an Expect (its From included) that differs from
-// that leg's. Run it, then check the TypedData against the Expect (and an
-// atlas_transfer's Request against Expect.From.Address) and your own pins,
-// before asking the user to sign.
+// quote does not sign, an Expect (its From included) that differs from that
+// leg's, a Document other than that Expect's kind, or an atlas_transfer with
+// no Request (the transfer service submits it) paying anyone but
+// FundingV9MoveAtlasServiceAccount. An atlas_enable_trading action is
+// accepted only on a leg the quote marks EnableTradingFirst, with a Request
+// and TypedData; check it with your existing Enable Trading check. Run this,
+// then check the TypedData against the Expect (and an atlas_transfer's Request
+// against Expect.From.Address) and your own pins, before asking the user to
+// sign. ExpiresAt is when Arca stops accepting the signature; after it, read
+// the move for a fresh owner action.
 func CheckFundingV9MoveOwnerAction(from FundingV9MoveEnd, q FundingV9AnyMoveQuote, a FundingV9AtlasOwnerAction) error {
 	if err := CheckFundingV9AnyMoveQuote(from, q); err != nil {
 		return err
@@ -281,11 +319,26 @@ func CheckFundingV9MoveOwnerAction(from FundingV9MoveEnd, q FundingV9AnyMoveQuot
 	if a.LegIndex == nil || *a.LegIndex < 0 || *a.LegIndex >= len(q.Legs) {
 		return fmt.Errorf("arca: refused owner action: no such leg")
 	}
-	want := q.Legs[*a.LegIndex].Expect
-	if want == nil || a.Expect == nil || *a.Expect != *want || len(a.TypedData) == 0 {
+	leg := q.Legs[*a.LegIndex]
+	if a.Document == FundingV9MoveDocumentAtlasEnableTrading {
+		if !leg.EnableTradingFirst || !fundingV9JSONPresent(a.Request) || !fundingV9JSONPresent(a.TypedData) {
+			return fmt.Errorf("arca: refused owner action: no Enable Trading on leg %d", *a.LegIndex)
+		}
+		return nil
+	}
+	want := leg.Expect
+	if want == nil || a.Expect == nil || *a.Expect != *want || !fundingV9JSONPresent(a.TypedData) || (a.Document != "" && a.Document != want.Kind) {
 		return fmt.Errorf("arca: refused owner action: not the reviewed leg %d", *a.LegIndex)
 	}
+	if want.Kind == FundingV9MoveExpectAtlasTransfer && !fundingV9JSONPresent(a.Request) && want.Destination != FundingV9MoveAtlasServiceAccount {
+		return fmt.Errorf("arca: refused owner action: a service-submitted ATLAS transfer to %s", want.Destination)
+	}
 	return nil
+}
+
+func fundingV9JSONPresent(raw []byte) bool {
+	t := strings.TrimSpace(string(raw))
+	return t != "" && t != "null" && t != "{}"
 }
 
 // FundingV9AnyMoveRequest admits a move between any two ends from a reviewed

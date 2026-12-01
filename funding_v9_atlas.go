@@ -64,13 +64,22 @@ type FundingV9AtlasOwnerAction struct {
 	// this signature (answer with SubmitFundingV9MoveLegSignature). Its
 	// TypedData is what that leg's signer signs: a V9 Move, the transfer
 	// service's SendAsset, or an ATLAS transfer. Request is present on an
-	// atlas_transfer leg (the revision 10 shape, so the existing ATLAS check
-	// verifies the pair) and absent on the others. Nil on
+	// atlas_transfer Arca relays (the revision 10 shape, so the existing ATLAS
+	// check verifies the pair) and on Enable Trading, absent otherwise. Nil on
 	// the other moves.
 	LegIndex *int `json:"legIndex,omitempty"`
 	// Expect repeats that leg's expected document from the quote
 	// (CheckFundingV9MoveOwnerAction).
 	Expect *FundingV9MoveLegExpect `json:"expect,omitempty"`
+	// Document says what a leg's owner action signs: v9_move,
+	// hypercore_send_asset, atlas_transfer or atlas_enable_trading (a new
+	// ATLAS wallet's Enable Trading, a second owner action on the same leg,
+	// with Request and TypedData and no Expect). ExpiresAt is the Unix second
+	// after which Arca no longer accepts the signature (409
+	// ATLAS_REQUEST_STALE; read the move for a fresh one). Request is present
+	// only on an atlas_transfer Arca relays and on Enable Trading.
+	Document  string `json:"document,omitempty"`
+	ExpiresAt int64  `json:"expiresAt,omitempty"`
 }
 
 type FundingV9MoveSignatureRequest struct {
