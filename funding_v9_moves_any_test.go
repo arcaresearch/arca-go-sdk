@@ -572,3 +572,42 @@ func TestCheckFundingV9AnyMoveQuoteBoundsEverySolverLeg(t *testing.T) {
 		t.Error("an ATLAS-out send below the amount with no deliverRaw was accepted")
 	}
 }
+
+// After a short credit the legs after it move only what arrived: an owner
+// action may carry a lower expect amount, never a higher one; a completed
+// move says what was delivered.
+func TestFundingV9MoveShortCreditDeliveredAndLowerExpect(t *testing.T) {
+	var done, waiting FundingV9MoveAdmission
+	if err := json.Unmarshal(readMovesAnyFixture(t, "admission-completed.json"), &done); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(readMovesAnyFixture(t, "admission-waiting.json"), &waiting); err != nil {
+		t.Fatal(err)
+	}
+	if done.Operation.Stage != FundingV9MoveStageCompleted || done.Operation.Move.DeliveredRaw != "9950000" || waiting.Operation.Move.DeliveredRaw != "" {
+		t.Fatalf("delivered %q / %q", done.Operation.Move.DeliveredRaw, waiting.Operation.Move.DeliveredRaw)
+	}
+	q := movesAnyQuote(t)
+	withAmount := func(amount string) FundingV9AtlasOwnerAction {
+		a := *waiting.OwnerAction
+		e := *a.Expect
+		e.AmountRaw = amount
+		a.Expect = &e
+		return a
+	}
+	if err := CheckFundingV9MoveOwnerAction(movesAnyHL, q, withAmount("9980000")); err != nil {
+		t.Fatalf("a lower amount after a short credit was refused: %v", err)
+	}
+	for _, amount := range []string{"10030001", "0", "", "9.5"} {
+		if CheckFundingV9MoveOwnerAction(movesAnyHL, q, withAmount(amount)) == nil {
+			t.Errorf("expect amount %q was accepted", amount)
+		}
+	}
+	lowerElsewhere := withAmount("9980000")
+	e := *lowerElsewhere.Expect
+	e.Destination = "0x3333333333333333333333333333333333333333"
+	lowerElsewhere.Expect = &e
+	if CheckFundingV9MoveOwnerAction(movesAnyHL, q, lowerElsewhere) == nil {
+		t.Error("a lower amount to another destination was accepted")
+	}
+}

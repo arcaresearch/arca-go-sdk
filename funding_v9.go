@@ -621,6 +621,11 @@ type FundingV9MoveState struct {
 	// HyperCore address. Nil when absent: the move offers nothing, never both.
 	// Treat a value you do not know as not offered.
 	Offers []string `json:"offers,omitempty"`
+	// DeliveredRaw, on a completed move, is what the destination received:
+	// AmountRaw, or up to 1% less when the transfer service delivered short
+	// (Arca's operators are paged). Show it. "" before completion and from an
+	// older server.
+	DeliveredRaw string `json:"deliveredRaw,omitempty"`
 }
 
 // FundingV9MoveConsent is a send's current consent. Attempt counts the

@@ -326,7 +326,8 @@ func fundingV9MoveExpectValid(e FundingV9MoveLegExpect) bool {
 // CheckFundingV9MoveOwnerAction refuses an owner action that is not the
 // reviewed quote's, for a move from the given end: no LegIndex, a leg the
 // quote does not sign, an Expect (its From included) that differs from that
-// leg's, a Document other than that Expect's kind, or an atlas_transfer with
+// leg's other than by a lower AmountRaw (after a short credit the legs after
+// it move only what arrived, never more), a Document other than that Expect's kind, or an atlas_transfer with
 // no Request (the transfer service submits it) paying anyone but
 // FundingV9MoveAtlasServiceAccount. An atlas_enable_trading action is
 // accepted only on a leg the quote marks EnableTradingFirst, with a Request
@@ -350,13 +351,25 @@ func CheckFundingV9MoveOwnerAction(from FundingV9MoveEnd, q FundingV9AnyMoveQuot
 		return nil
 	}
 	want := leg.Expect
-	if want == nil || a.Expect == nil || *a.Expect != *want || !fundingV9JSONPresent(a.TypedData) || (a.Document != "" && a.Document != want.Kind) {
+	if want == nil || a.Expect == nil || !fundingV9ExpectAtMost(*a.Expect, *want) || !fundingV9JSONPresent(a.TypedData) || (a.Document != "" && a.Document != want.Kind) {
 		return fmt.Errorf("arca: refused owner action: not the reviewed leg %d", *a.LegIndex)
 	}
 	if want.Kind == FundingV9MoveExpectAtlasTransfer && !fundingV9JSONPresent(a.Request) && want.Destination != FundingV9MoveAtlasServiceAccount {
 		return fmt.Errorf("arca: refused owner action: a service-submitted ATLAS transfer to %s", want.Destination)
 	}
 	return nil
+}
+
+// fundingV9ExpectAtMost: got equals want except that its AmountRaw may be
+// lower (but not zero), never higher.
+func fundingV9ExpectAtMost(got, want FundingV9MoveLegExpect) bool {
+	g, gOK := fundingAtlasRaw(got.AmountRaw)
+	w, wOK := fundingAtlasRaw(want.AmountRaw)
+	if !gOK || !wOK || g.Sign() <= 0 || g.Cmp(w) > 0 {
+		return false
+	}
+	got.AmountRaw = want.AmountRaw
+	return got == want
 }
 
 func fundingV9JSONPresent(raw []byte) bool {
