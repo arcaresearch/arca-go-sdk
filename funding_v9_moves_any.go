@@ -119,9 +119,15 @@ func validFundingV9MoveEnds(from, to FundingV9MoveEnd) error {
 // conversion loss included; never negative). OneTimeSetupRaw is the part of
 // AmountRaw that is a one-time setup (HyperCore's 1 USDC account activation
 // on an address's first send), shown on its own line; "0" when none.
+// AllowanceRaw, on a quote that pays the transfer service's solver, is the
+// part of AmountRaw that is not a cost: what the solver is sent above the
+// price read for the quote. The solver delivers for it, and what arrives
+// above the amount stays with the user at the destination. Empty when the
+// move pays no solver.
 type FundingV9MoveFee struct {
 	AmountRaw       string `json:"amountRaw"`
 	OneTimeSetupRaw string `json:"oneTimeSetupRaw"`
+	AllowanceRaw    string `json:"allowanceRaw,omitempty"`
 }
 
 // FundingV9AnyMoveQuoteRequest prices a move between any two ends. AmountRaw
@@ -381,6 +387,9 @@ func fundingV9JSONPresent(raw []byte) bool {
 // quote: FeeRaw and QuoteExpiresAt echo the quote's Fee.AmountRaw and
 // ExpiresAt. RequestID makes the create idempotent; after a lost reply,
 // resolve it (ResolveFundingV9Move) or re-send the identical request.
+// OneTimeSetupRaw echoes the quote's Fee.OneTimeSetupRaw: with it, a one-time
+// setup paid since the review answers V9_MOVE_QUOTE_CHANGED instead of a move
+// whose legs are not the reviewed ones.
 type FundingV9AnyMoveRequest struct {
 	RealmID        string           `json:"realmId"`
 	RequestID      string           `json:"requestId"`
@@ -390,6 +399,8 @@ type FundingV9AnyMoveRequest struct {
 	AmountRaw      string           `json:"amountRaw"`
 	FeeRaw         string           `json:"feeRaw"`
 	QuoteExpiresAt int64            `json:"quoteExpiresAt"`
+	// OneTimeSetupRaw is omitted when the quote carried none.
+	OneTimeSetupRaw string `json:"oneTimeSetupRaw,omitempty"`
 	// BackOf makes this move the Move back of a stopped move: From is where
 	// that move's money rests (its RestsIn) and To is its source. A move can
 	// be moved back once; otherwise 409 V9_MOVE_REQUEST_CONFLICT.
@@ -426,7 +437,7 @@ func FundingV9AnyMoveRequestFromQuote(requestID string, from, to FundingV9MoveEn
 		return FundingV9AnyMoveRequest{}, err
 	}
 	return FundingV9AnyMoveRequest{RequestID: requestID, Ends: FundingV9MoveEndsAny, From: from, To: to,
-		AmountRaw: q.AmountRaw, FeeRaw: q.Fee.AmountRaw, QuoteExpiresAt: q.ExpiresAt}, nil
+		AmountRaw: q.AmountRaw, FeeRaw: q.Fee.AmountRaw, QuoteExpiresAt: q.ExpiresAt, OneTimeSetupRaw: q.Fee.OneTimeSetupRaw}, nil
 }
 
 // FundingV9MoveLeg is one step of a move between any two ends, in order. A

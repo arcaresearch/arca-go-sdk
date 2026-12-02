@@ -180,7 +180,7 @@ func TestFundingV9AnyMoveRoutesSendTheContractBodies(t *testing.T) {
 		t.Fatalf("admission %+v err %v", adm, err)
 	}
 	b := bodies["moves"]
-	if b["ends"] != "any" || b["feeRaw"] != "1030000" || b["quoteExpiresAt"] != float64(1796001660) || b["requestId"] != "req-1" {
+	if b["ends"] != "any" || b["feeRaw"] != "1030000" || b["oneTimeSetupRaw"] != "1000000" || b["quoteExpiresAt"] != float64(1796001660) || b["requestId"] != "req-1" {
 		t.Fatalf("create body %v", b)
 	}
 	if _, ok := b["fromArcaId"]; ok {
