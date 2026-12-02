@@ -93,14 +93,20 @@ type FundingV9WalletAtlasAccount struct {
 	Trading        string                        `json:"trading"`
 	Delegation     string                        `json:"delegation"`
 	Balances       *FundingV9WalletAtlasBalances `json:"balances"`
-	// AsOf is the time the venue gave for the balances.
+	// AsOf is the time of the oldest mark Balances.EquityMicro was valued
+	// at or, with no position valued, the time the venue gave for its
+	// reading. Current is false when a position could not be valued.
 	AsOf       string `json:"asOf,omitempty"`
 	Current    bool   `json:"current"`
 	SetAsideAt string `json:"setAsideAt"`
 	ReusedAt   string `json:"reusedAt"`
 }
 
-// FundingV9WalletAtlasBalances are micro-USDT integer strings.
+// FundingV9WalletAtlasBalances are micro-USDT integer strings. TotalMicro
+// is Arca's ledger balance of the account. EquityMicro is that balance plus
+// the open profit and loss of the account's positions at the marks Arca has
+// stored, and the balance itself with no position open. AvailableMicro is
+// what the venue would let leave, never above TotalMicro.
 type FundingV9WalletAtlasBalances struct {
 	TotalMicro     string `json:"totalMicro"`
 	AvailableMicro string `json:"availableMicro"`
