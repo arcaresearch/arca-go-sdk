@@ -173,6 +173,50 @@ func TestAtlasWalletMoneyShowsAnAtlasMoveInFlight(t *testing.T) {
 	}
 }
 
+// 2026-12-01, the owner's first deposit to a Polygon deposit address: nothing
+// showed for the two minutes it took to reach ATLAS. The server lists the
+// deposit in AtlasOperations from the moment it is at the deposit address. It
+// is one arriving leg on Cash and on the total through every stage, in no
+// figure, and the frame whose Cash includes it retires the leg and names the
+// rise as that deposit's.
+func TestAtlasWalletMoneyShowsADepositOnItsWayUntilTheCashShowsIt(t *testing.T) {
+	var previous *WalletMoney
+	id := ""
+	for _, name := range []string{"11-atlas-deposit-received", "12-atlas-deposit-in-transit", "13-atlas-deposit-delivered"} {
+		s, _ := loadWalletAtlasFixture(t, name)
+		money := ComposeWalletMoney(s, ComposeWalletMoneyOptions{Previous: previous})
+		if moneyStr(money.Cash.SettledMicro) != "127630000" || moneyStr(money.Total.SettledMicro) != "169130000" || !money.Cash.Current || !money.Total.Current {
+			t.Fatalf("%s: a deposit on its way changed a figure: cash %s %v total %s %v", name, moneyStr(money.Cash.SettledMicro), money.Cash.Current, moneyStr(money.Total.SettledMicro), money.Total.Current)
+		}
+		a := money.Cash.Arriving
+		if len(a) != 1 || a[0].AmountMicro != "25000000" || a[0].Kind != "external_to_cash" || a[0].Stage != MoneyLegReserved || !a[0].Counterparty.CrossesWallet() {
+			t.Fatalf("%s: cash arriving %+v", name, a)
+		}
+		if id == "" {
+			id = a[0].OperationID
+		}
+		if a[0].OperationID != id || !money.Cash.InMotion() || money.Cash.ArrivingMicro() != "25000000" {
+			t.Fatalf("%s: one deposit, one id through every stage: %+v", name, a)
+		}
+		if len(money.Total.Arriving) != 1 || money.Total.Arriving[0].OperationID != id || len(money.Cash.Departing)+len(money.Total.Departing) != 0 || len(money.Accounts["obj_open"].Arriving) != 0 {
+			t.Fatalf("%s: total %+v account %+v", name, money.Total, money.Accounts["obj_open"].Arriving)
+		}
+		previous = &money
+	}
+	s, _ := loadWalletAtlasFixture(t, "14-atlas-deposit-landed")
+	landed := ComposeWalletMoney(s, ComposeWalletMoneyOptions{Previous: previous})
+	if moneyStr(landed.Cash.SettledMicro) != "152630000" || moneyStr(landed.Total.SettledMicro) != "194130000" || !landed.Cash.Current ||
+		len(landed.Cash.Arriving)+len(landed.Total.Arriving) != 0 || landed.Cash.InMotion() {
+		t.Fatalf("landed: cash %+v total %+v", landed.Cash, landed.Total)
+	}
+	for _, figure := range []MoneyFigure{landed.Cash, landed.Total} {
+		c := figure.Change
+		if c == nil || c.Cause.OperationID != id || c.DeltaMicro != "25000000" || c.Retired == nil || c.Retired.AmountMicro != "25000000" || c.OperationStatus == "failed" {
+			t.Fatalf("landed change: %+v", c)
+		}
+	}
+}
+
 func TestAtlasWalletMoneyPredictionNamesAtlasEndsAndIsRetired(t *testing.T) {
 	prediction := MoneyPrediction{RequestID: "req-1", OperationID: "opr_atlas_move", Kind: "cash_to_trading", AmountMicro: "10000000",
 		From: FundingV9WalletEndpoint{Kind: "cash", Address: "0xaa"}, To: FundingV9WalletEndpoint{Kind: "trading", ArcaID: "obj_open"}}
