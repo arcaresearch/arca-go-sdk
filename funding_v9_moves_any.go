@@ -145,6 +145,11 @@ type FundingV9AnyMoveQuoteRequest struct {
 	DebitRaw  string           `json:"debitRaw,omitempty"`
 }
 
+// FundingV9MaxReasonCashPartUnreachable is a quote's MaxReason when Cash's
+// HyperEVM part holds money that cannot reach the destination yet: into an
+// ATLAS account, until the transit route serves the wallet.
+const FundingV9MaxReasonCashPartUnreachable = "cash_part_unreachable"
+
 // FundingV9AnyMoveQuote is the price of a move between any two ends. Before
 // the user confirms, the app shows AmountRaw, the fee (with
 // Fee.OneTimeSetupRaw on its own line when it is not "0"), the time, and
@@ -173,7 +178,11 @@ type FundingV9AnyMoveQuote struct {
 	// the upper bound of a request's DebitRaw, and a Max that takes the fees
 	// from what is sent. "" from an older server.
 	MaxDebitRaw string `json:"maxDebitRaw"`
-	ExpiresAt   int64  `json:"expiresAt"`
+	// MaxReason says why MaxDebitRaw is less than the source holds, beyond
+	// the move's own costs: FundingV9MaxReasonCashPartUnreachable, or ""
+	// when all of it can go. An app says so beside its Max.
+	MaxReason string `json:"maxReason,omitempty"`
+	ExpiresAt int64  `json:"expiresAt"`
 	// Legs are the move's steps in order, with what each sends and, on a
 	// leg someone signs, the document it must be. CheckFundingV9AnyMoveQuote
 	// checks them.

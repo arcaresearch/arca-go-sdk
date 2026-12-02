@@ -39,6 +39,21 @@ func TestFundingV9AnyMoveQuoteReadsTheContractExample(t *testing.T) {
 	}
 }
 
+// Part of Cash cannot reach an ATLAS account yet: the quote says so beside
+// its maximum, and says nothing on a route that can take all of it.
+func TestFundingV9AnyMoveQuoteSaysWhyItsMaximumIsLess(t *testing.T) {
+	var short, whole FundingV9AnyMoveQuote
+	if err := json.Unmarshal(readMovesAnyFixture(t, "quote-cash-above-atlas-cash.json"), &short); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(readMovesAnyFixture(t, "quote.json"), &whole); err != nil {
+		t.Fatal(err)
+	}
+	if short.MaxReason != FundingV9MaxReasonCashPartUnreachable || short.MaxDebitRaw != "10000000" || whole.MaxReason != "" {
+		t.Fatalf("maxReason %q (maxDebitRaw %s) and %q", short.MaxReason, short.MaxDebitRaw, whole.MaxReason)
+	}
+}
+
 // A server that does not send the revision 11 fields yet still decodes.
 func TestFundingV9AnyMoveQuoteFromAnOlderServer(t *testing.T) {
 	var q FundingV9AnyMoveQuote
