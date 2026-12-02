@@ -131,14 +131,18 @@ type FundingV9MoveFee struct {
 }
 
 // FundingV9AnyMoveQuoteRequest prices a move between any two ends. AmountRaw
-// is micro-USD, what the destination receives; RealmID and Ends are set by
-// QuoteFundingV9AnyMove.
+// is micro-USD, what the destination receives. DebitRaw, in its place, is
+// what leaves the source with the fees: the quote then answers the AmountRaw
+// that arrives for it, and its DebitRaw is the one asked (a few units under
+// when a solver's price cannot meet it exactly, never over). Give one of the
+// two. RealmID and Ends are set by QuoteFundingV9AnyMove.
 type FundingV9AnyMoveQuoteRequest struct {
 	RealmID   string           `json:"realmId"`
 	Ends      string           `json:"ends"`
 	From      FundingV9MoveEnd `json:"from"`
 	To        FundingV9MoveEnd `json:"to"`
 	AmountRaw string           `json:"amountRaw,omitempty"`
+	DebitRaw  string           `json:"debitRaw,omitempty"`
 }
 
 // FundingV9AnyMoveQuote is the price of a move between any two ends. Before
@@ -165,7 +169,11 @@ type FundingV9AnyMoveQuote struct {
 	Signatures     int              `json:"signatures"`
 	MinimumRaw     string           `json:"minimumRaw"`
 	MaxRaw         string           `json:"maxRaw"`
-	ExpiresAt      int64            `json:"expiresAt"`
+	// MaxDebitRaw is the most that can leave the source now, fees included:
+	// the upper bound of a request's DebitRaw, and a Max that takes the fees
+	// from what is sent. "" from an older server.
+	MaxDebitRaw string `json:"maxDebitRaw"`
+	ExpiresAt   int64  `json:"expiresAt"`
 	// Legs are the move's steps in order, with what each sends and, on a
 	// leg someone signs, the document it must be. CheckFundingV9AnyMoveQuote
 	// checks them.
@@ -502,6 +510,9 @@ func (a *Arca) QuoteFundingV9AnyMove(ctx context.Context, r FundingV9AnyMoveQuot
 	var out FundingV9AnyMoveQuote
 	if err := validFundingV9MoveEnds(r.From, r.To); err != nil {
 		return out, err
+	}
+	if (r.AmountRaw == "") == (r.DebitRaw == "") {
+		return out, fmt.Errorf("arca: a move quote takes amountRaw or debitRaw, one of the two")
 	}
 	realm, err := a.realmID(ctx)
 	if err != nil {

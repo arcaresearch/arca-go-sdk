@@ -165,11 +165,23 @@ func TestFundingV9AnyMoveRoutesSendTheContractBodies(t *testing.T) {
 	from, to := FundingV9TradingEnd("hyperliquid", "obj_hl"), FundingV9TradingEnd("gll", "obj_at")
 
 	q, err := a.QuoteFundingV9AnyMove(ctx, FundingV9AnyMoveQuoteRequest{From: from, To: to, AmountRaw: "10000000"})
-	if err != nil || q.Signatures != 3 {
+	if err != nil || q.Signatures != 3 || q.MaxDebitRaw != "251030000" {
 		t.Fatalf("quote %+v err %v", q, err)
 	}
 	if b := bodies["moves/quote"]; b["ends"] != "any" || b["realmId"] != "realm" || b["from"].(map[string]any)["venue"] != "hyperliquid" {
 		t.Fatalf("quote body %v", b)
+	} else if _, ok := b["debitRaw"]; ok {
+		t.Fatalf("an amount quote sent debitRaw: %v", b)
+	}
+	// What leaves the source, fees included, in place of what arrives.
+	if _, err := a.QuoteFundingV9AnyMove(ctx, FundingV9AnyMoveQuoteRequest{From: from, To: to, DebitRaw: "11030000"}); err != nil {
+		t.Fatal(err)
+	}
+	if b := bodies["moves/quote"]; b["debitRaw"] != "11030000" || b["amountRaw"] != nil {
+		t.Fatalf("debit quote body %v", b)
+	}
+	if _, err := a.QuoteFundingV9AnyMove(ctx, FundingV9AnyMoveQuoteRequest{From: from, To: to, AmountRaw: "10000000", DebitRaw: "11030000"}); err == nil {
+		t.Fatal("a quote with both amountRaw and debitRaw was sent")
 	}
 	req, err := FundingV9AnyMoveRequestFromQuote("req-1", from, to, q)
 	if err != nil {
