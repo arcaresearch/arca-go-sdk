@@ -485,6 +485,18 @@ type FundingV9MoveRestsIn struct {
 	AmountRaw string `json:"amountRaw"`
 }
 
+// FundingV9MoveEnding is how a stopped move failed (Kind "failed" when
+// nothing was delivered, "failed_partial" when part was). It did not arrive, so
+// never show it as done. DeliveredRaw is what the destination received and
+// stays there; RemainderRaw is what did not arrive. Retry says the remainder is
+// enough for a new move of that amount, with a fresh quote.
+type FundingV9MoveEnding struct {
+	Kind         string `json:"kind"`
+	DeliveredRaw string `json:"deliveredRaw"`
+	RemainderRaw string `json:"remainderRaw"`
+	Retry        bool   `json:"retry"`
+}
+
 // FinishFundingV9Move runs a stopped move's stopped leg again. The move keeps
 // its id; the answer is the move as it stands. A move that is not stopped is
 // 409 V9_MOVE_REQUEST_CONFLICT. Move back is a new move: CreateFundingV9AnyMove

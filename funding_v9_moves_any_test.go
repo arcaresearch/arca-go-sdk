@@ -377,6 +377,16 @@ func TestFundingV9WalletOperationCarriesTheMove(t *testing.T) {
 	}
 }
 
+// A move that ended short in Cash names what arrived and what did not.
+func TestFundingV9MoveEndingReads(t *testing.T) {
+	var m FundingV9MoveState
+	raw := `{"offers":[],"ending":{"kind":"failed_partial","deliveredRaw":"140365","remainderRaw":"859635","retry":false}}`
+	if err := json.Unmarshal([]byte(raw), &m); err != nil || m.Offers == nil || m.Ending == nil ||
+		*m.Ending != (FundingV9MoveEnding{Kind: "failed_partial", DeliveredRaw: "140365", RemainderRaw: "859635"}) {
+		t.Fatalf("%+v %v", m.Ending, err)
+	}
+}
+
 func TestFundingV9MoveFinishAndMoveBack(t *testing.T) {
 	var bodies = map[string]map[string]any{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

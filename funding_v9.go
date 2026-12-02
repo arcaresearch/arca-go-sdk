@@ -618,9 +618,13 @@ type FundingV9MoveState struct {
 	// Offers is what a stopped move that has not been moved back offers:
 	// "finish" (FinishFundingV9Move) and "move_back" (a new move with
 	// BackOf). ["finish"] alone while the money rests in the owner's own
-	// HyperCore address. Nil when absent: the move offers nothing, never both.
-	// Treat a value you do not know as not offered.
+	// HyperCore address. Nil when absent: the move offers nothing, never both;
+	// empty when it ended in Cash (Ending). Treat a value you do not know as
+	// not offered.
 	Offers []string `json:"offers,omitempty"`
+	// Ending is set on a stopped move that is over: it failed, with what it
+	// did not deliver in the Cash it started from. Nil otherwise.
+	Ending *FundingV9MoveEnding `json:"ending,omitempty"`
 	// DeliveredRaw, on a completed move, is what the destination received:
 	// AmountRaw, or up to 1% less when the transfer service delivered short
 	// (Arca's operators are paged). Show it. "" before completion and from an
