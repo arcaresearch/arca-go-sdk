@@ -174,22 +174,23 @@ func TestAtlasWalletMoneyShowsAnAtlasMoveInFlight(t *testing.T) {
 }
 
 // 2026-12-01, the owner's first deposit to a Polygon deposit address: nothing
-// showed for the two minutes it took to reach ATLAS. The server lists the
-// deposit in AtlasOperations from the moment it is at the deposit address. It
-// is one arriving leg on Cash and on the total through every stage, in no
-// figure, and the frame whose Cash includes it retires the leg and names the
-// rise as that deposit's.
+// showed for the two minutes it took to reach ATLAS. The deposit is a stored
+// operation from the moment it is at the deposit address, listed in Moving and
+// counted in the wallet's total from then on. It is one arriving leg, in
+// transit, on Cash and on the total through every stage; Cash does not hold
+// it until ATLAS credits it. The frame whose Cash includes it retires the
+// leg and names Cash's rise as that deposit's, and the total is what it was.
 func TestAtlasWalletMoneyShowsADepositOnItsWayUntilTheCashShowsIt(t *testing.T) {
 	var previous *WalletMoney
 	id := ""
 	for _, name := range []string{"11-atlas-deposit-received", "12-atlas-deposit-in-transit", "13-atlas-deposit-delivered"} {
 		s, _ := loadWalletAtlasFixture(t, name)
 		money := ComposeWalletMoney(s, ComposeWalletMoneyOptions{Previous: previous})
-		if moneyStr(money.Cash.SettledMicro) != "127630000" || moneyStr(money.Total.SettledMicro) != "169130000" || !money.Cash.Current || !money.Total.Current {
-			t.Fatalf("%s: a deposit on its way changed a figure: cash %s %v total %s %v", name, moneyStr(money.Cash.SettledMicro), money.Cash.Current, moneyStr(money.Total.SettledMicro), money.Total.Current)
+		if moneyStr(money.Cash.SettledMicro) != "127630000" || moneyStr(money.Total.SettledMicro) != "194130000" || !money.Cash.Current || !money.Total.Current {
+			t.Fatalf("%s: a deposit on its way is in the total and not yet in Cash: cash %s %v total %s %v", name, moneyStr(money.Cash.SettledMicro), money.Cash.Current, moneyStr(money.Total.SettledMicro), money.Total.Current)
 		}
 		a := money.Cash.Arriving
-		if len(a) != 1 || a[0].AmountMicro != "25000000" || a[0].Kind != "external_to_cash" || a[0].Stage != MoneyLegReserved || !a[0].Counterparty.CrossesWallet() {
+		if len(a) != 1 || a[0].AmountMicro != "25000000" || a[0].Kind != "external_to_cash" || a[0].Stage != MoneyLegInTransit || !a[0].Counterparty.CrossesWallet() {
 			t.Fatalf("%s: cash arriving %+v", name, a)
 		}
 		if id == "" {
@@ -209,10 +210,11 @@ func TestAtlasWalletMoneyShowsADepositOnItsWayUntilTheCashShowsIt(t *testing.T) 
 		len(landed.Cash.Arriving)+len(landed.Total.Arriving) != 0 || landed.Cash.InMotion() {
 		t.Fatalf("landed: cash %+v total %+v", landed.Cash, landed.Total)
 	}
-	for _, figure := range []MoneyFigure{landed.Cash, landed.Total} {
+	// Cash rose by the deposit; the total already counted it.
+	for delta, figure := range map[string]MoneyFigure{"25000000": landed.Cash, "0": landed.Total} {
 		c := figure.Change
-		if c == nil || c.Cause.OperationID != id || c.DeltaMicro != "25000000" || c.Retired == nil || c.Retired.AmountMicro != "25000000" || c.OperationStatus == "failed" {
-			t.Fatalf("landed change: %+v", c)
+		if c == nil || c.Cause.OperationID != id || c.DeltaMicro != delta || c.Retired == nil || c.Retired.AmountMicro != "25000000" || c.OperationStatus == "failed" {
+			t.Fatalf("landed change of %s: %+v", figure.Kind, c)
 		}
 	}
 }

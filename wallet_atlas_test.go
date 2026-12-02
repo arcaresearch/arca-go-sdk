@@ -59,14 +59,15 @@ func TestWalletSnapshotWithoutAtlasDecodesAsBefore(t *testing.T) {
 }
 
 // The Zero side is additive: everything else in the snapshot, the USDC
-// totals included, is what the same wallet shows without it.
+// totals included, is what the same wallet shows without it. The routes
+// between the two Cash accounts come with it.
 func TestWalletSnapshotZeroSideLeavesTheRestUnchanged(t *testing.T) {
 	without, _ := loadWalletAtlasFixture(t, "00-without-atlas")
 	with, _ := loadWalletAtlasFixture(t, "01-atlas-current")
-	if with.USDTotals == nil {
-		t.Fatal("01-atlas-current carries no usdTotals")
+	if with.USDTotals == nil || len(with.CashRoutes) != 2 {
+		t.Fatalf("01-atlas-current carries no usdTotals, or not both Cash routes: %+v", with.CashRoutes)
 	}
-	with.CashBalances, with.Atlas, with.USDTotals = nil, nil, nil
+	with.CashBalances, with.Atlas, with.USDTotals, with.CashRoutes = nil, nil, nil, nil
 	if !reflect.DeepEqual(without, with) {
 		t.Fatalf("the Zero side changed the rest of the snapshot:\nwithout %+v\nwith    %+v", without, with)
 	}
@@ -81,9 +82,12 @@ func TestWalletSnapshotDecodesBothCashBalancesAndTheAtlasBlock(t *testing.T) {
 	if usdc.Side != FundingV9CashSideHyperEVM || usdc.Currency != "USDC" || usdc.AmountMicro != s.Cash.Balances.ConfirmedMicro || usdc.AsOf != "" || usdc.StaleAt != "" {
 		t.Fatalf("hyperevm Cash: %+v", usdc)
 	}
+	// The amount is the ledger's balance of the Cash object. It does not
+	// age: staleAt is one fixed instant far ahead, on every figure.
 	if usdt.Side != FundingV9CashSideZero || usdt.Currency != "USDT" || usdt.Venue != "gll" || usdt.Address != "0xaa" || usdt.State != "active" ||
-		usdt.AmountMicro != "125000000" || usdt.AvailableMicro != "125000000" || !usdt.Current ||
-		usdt.AsOf != "2026-11-29T20:15:03.123000Z" || usdt.ReadAt != "2026-11-29T20:15:04.123000Z" || usdt.StaleAt != "2026-11-29T20:16:03.123000Z" {
+		usdt.ArcaID != "obj_atlas_cash" || usdt.AmountMicro != "125000000" || usdt.AvailableMicro != "125000000" || !usdt.Current ||
+		usdt.AsOf != "2026-11-29T20:15:03.123000Z" || usdt.ReadAt != "2026-11-29T20:15:04.123000Z" || usdt.StaleAt != "2099-12-31T23:59:59.999999Z" ||
+		s.USDTotals.StaleAt != usdt.StaleAt {
 		t.Fatalf("zero-side Cash: %+v", usdt)
 	}
 	// The two Cash balances are never added: the USDC total is the USDC Cash alone.
@@ -119,14 +123,19 @@ func TestWalletSnapshotDecodesBothCashBalancesAndTheAtlasBlock(t *testing.T) {
 	}
 }
 
-// A reading composed after staleAt is served with every figure not current.
-// A client holding a current one past staleAt decides the same with its own
-// clock: the times parse as RFC 3339.
+// A balance the ledger could not give whole is served with its figure not
+// current, and the totals it is part of are not complete. Nothing else makes
+// a served balance not current: the frame was composed three days after the
+// venue last answered, and staleAt is still ahead. The times parse as RFC
+// 3339.
 func TestWalletSnapshotStaleZeroSide(t *testing.T) {
 	s, _ := loadWalletAtlasFixture(t, "02-atlas-stale")
 	usdt := s.CashBalances[1]
-	if usdt.Current || usdt.AmountMicro != "125000000" || s.Atlas.Totals.Current || !s.Atlas.Totals.Complete || s.Atlas.Accounts[0].Current {
-		t.Fatalf("a stale reading was presented as current or dropped: %+v %+v", usdt, s.Atlas.Totals)
+	if usdt.Current || usdt.AmountMicro != "125000000" || s.Atlas.Totals.Current || s.Atlas.Totals.Complete || s.Atlas.Accounts[0].Current || s.USDTotals.Current {
+		t.Fatalf("a balance that is not whole was presented as current or dropped: %+v %+v", usdt, s.Atlas.Totals)
+	}
+	if at, err := time.Parse(time.RFC3339Nano, s.ComposedAt); err != nil || at.Format("2006-01-02") != "2026-12-02" || usdt.StaleAt != s.Atlas.StaleAt {
+		t.Fatalf("composedAt %s staleAt %s / %s", s.ComposedAt, usdt.StaleAt, s.Atlas.StaleAt)
 	}
 	current, _ := loadWalletAtlasFixture(t, "01-atlas-current")
 	staleAt, err := time.Parse(time.RFC3339Nano, current.CashBalances[1].StaleAt)
