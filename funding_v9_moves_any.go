@@ -145,9 +145,10 @@ type FundingV9AnyMoveQuoteRequest struct {
 	DebitRaw  string           `json:"debitRaw,omitempty"`
 }
 
-// FundingV9MaxReasonCashPartUnreachable is a quote's MaxReason when Cash's
-// HyperEVM part holds money that cannot reach the destination yet: into an
-// ATLAS account, until the transit route serves the wallet.
+// FundingV9MaxReasonCashPartUnreachable is a quote's MaxReason when a part of
+// Cash holds money that cannot reach the destination yet: the HyperEVM part
+// into an ATLAS account until the transit route serves the wallet, or on a
+// route that crosses, the other part while it holds less than 1 USDT.
 const FundingV9MaxReasonCashPartUnreachable = "cash_part_unreachable"
 
 // FundingV9AnyMoveQuote is the price of a move between any two ends. Before
