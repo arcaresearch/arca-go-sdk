@@ -522,6 +522,11 @@ type moneyLegsByEndT struct {
 }
 
 func moneyCounterparty(endpoint FundingV9WalletEndpoint, snapshot FundingV9WalletSnapshot) MoneyCounterparty {
+	// The owner's own HyperCore address: the wallet's, never outside it, and
+	// not a figure the frame lists.
+	if endpoint.Kind == "your_wallet" {
+		return MoneyCounterparty{Kind: MoneyCounterpartyUnknown}
+	}
 	if endpoint.Kind == "cash" && moneyAtlasCashEnd(endpoint.ArcaID, endpoint.Address, snapshot) {
 		return MoneyCounterparty{Kind: MoneyCounterpartyCash}
 	}
@@ -660,7 +665,9 @@ func moneyAppendLeg(list []MoneyLeg, leg MoneyLeg) []MoneyLeg {
 // lists. A reserved leg shows at both ends (the money is still inside its
 // source); an in_transit leg shows at its destination when the frame lists
 // it, else at its source (a send on its way out of the wallet); an expected
-// leg shows only at its destination.
+// leg shows only at its destination. A row with a Destination (a move
+// between any two ends) is drawn toward it, not toward its To, which may be
+// a place on the way, and never on the total: both ends are the wallet's.
 func moneyLegsByEnd(snapshot FundingV9WalletSnapshot) moneyLegsByEndT {
 	out := moneyLegsByEndT{accounts: map[string]moneyLegEnds{}}
 	operations := map[string]FundingV9WalletOperation{}
@@ -674,7 +681,11 @@ func moneyLegsByEnd(snapshot FundingV9WalletSnapshot) moneyLegsByEndT {
 		}
 		op, known := operations[entry.OperationID]
 		fromParty := moneyCounterparty(entry.From, snapshot)
-		toParty := moneyCounterparty(entry.To, snapshot)
+		to := entry.To
+		if entry.Destination != nil {
+			to = *entry.Destination
+		}
+		toParty := moneyCounterparty(to, snapshot)
 		departing := MoneyLeg{OperationID: entry.OperationID, Kind: entry.Kind, Direction: MoneyOutgoing, Stage: stage, AmountMicro: entry.AmountMicro, Counterparty: toParty}
 		if known {
 			departing.RequestID, departing.StartedAt = op.RequestID, op.CreatedAt
@@ -693,6 +704,9 @@ func moneyLegsByEnd(snapshot FundingV9WalletSnapshot) moneyLegsByEndT {
 			}
 		case MoneyLegExpected:
 			moneyPlace(arriving, toParty, &out)
+		}
+		if entry.Destination != nil {
+			continue
 		}
 		if toParty.CrossesWallet() && !fromParty.CrossesWallet() {
 			out.total.departing = moneyAppendLeg(out.total.departing, departing)

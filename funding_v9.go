@@ -924,6 +924,13 @@ type FundingV9WalletMoving struct {
 	// Currency is set on a crossing's row (USDC into ATLAS, USDT out),
 	// whose AmountMicro is the sending amount.
 	Currency string `json:"currency,omitempty"`
+	// Destination is set on the row of a move between any two ends (Kind
+	// "move") while it is under way: where the move is headed, its own end
+	// (Cash, or an account by ArcaID). To may be a place on the way (ATLAS
+	// Cash, the transit account, the owner's own HyperCore address, whose
+	// Kind is "your_wallet"); draw the arrival at Destination alone, never on
+	// the total. Nil on every other row and on a stopped move's.
+	Destination *FundingV9WalletEndpoint `json:"destination,omitempty"`
 }
 
 type FundingV9WalletCashLeg struct {

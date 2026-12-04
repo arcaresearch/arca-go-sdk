@@ -306,3 +306,42 @@ func TestAtlasWalletMoneyAnOperationInMovingIsDrawnOnce(t *testing.T) {
 		t.Fatalf("cash departing: %+v", money.Cash.Departing)
 	}
 }
+
+// Production, 2026-12-04: a move from a Hyperliquid account into an ATLAS
+// account had $2.00 in the owner's own HyperCore address, on its way to ATLAS
+// Cash. Its row named that address external and its To ATLAS Cash, and the
+// money frame drew "+$2.00 arriving" on Cash and on the total. The row now
+// names the owner's address "your_wallet" and carries the move's
+// Destination: the arrival is drawn there alone, never on the total.
+func TestAtlasWalletMoneyDrawsAMoveArrivingAtItsDestinationAlone(t *testing.T) {
+	for _, name := range []string{"15-any-move-leaving-trading", "16-any-move-in-your-wallet"} {
+		s, _ := loadWalletAtlasFixture(t, name)
+		id := s.Moving[0].OperationID
+		money := ComposeWalletMoney(s, ComposeWalletMoneyOptions{})
+		if moneyStr(money.Total.SettledMicro) != "174130000" {
+			t.Fatalf("%s: total %s", name, moneyStr(money.Total.SettledMicro))
+		}
+		a := money.Accounts["obj_open"].Arriving
+		if len(a) != 1 || a[0].OperationID != id || a[0].Kind != "move" || a[0].Stage != MoneyLegInTransit || a[0].AmountMicro != "2000000" || a[0].Counterparty.CrossesWallet() {
+			t.Fatalf("%s: the ATLAS account's arriving %+v", name, a)
+		}
+		if n := len(money.Total.Arriving) + len(money.Total.Departing) + len(money.Cash.Arriving) + len(money.Cash.Departing) + len(money.Accounts["trading"].Departing); n != 0 {
+			t.Fatalf("%s: drawn elsewhere: total %+v cash %+v trading %+v", name, money.Total, money.Cash, money.Accounts["trading"])
+		}
+	}
+	s, _ := loadWalletAtlasFixture(t, "16-any-move-in-your-wallet")
+	if c := ComposeWalletMoney(s, ComposeWalletMoneyOptions{}).Accounts["obj_open"].Arriving[0].Counterparty; c.Kind != MoneyCounterpartyUnknown {
+		t.Fatalf("the owner's own address as a counterparty: %+v", c)
+	}
+	// Stopped in the owner's own address: counted in the total, drawn nowhere.
+	s, _ = loadWalletAtlasFixture(t, "17-any-move-stopped-in-your-wallet")
+	stopped := ComposeWalletMoney(s, ComposeWalletMoneyOptions{})
+	if moneyStr(stopped.Total.SettledMicro) != "174130000" {
+		t.Fatalf("stopped: total %s", moneyStr(stopped.Total.SettledMicro))
+	}
+	for _, f := range []MoneyFigure{stopped.Total, stopped.Cash, stopped.Accounts["obj_open"], stopped.Accounts["trading"]} {
+		if len(f.Arriving)+len(f.Departing) != 0 {
+			t.Fatalf("stopped: drawn on %s: %+v", f.Kind, f)
+		}
+	}
+}
