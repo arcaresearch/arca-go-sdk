@@ -540,6 +540,12 @@ admin.ListMembers / UpdateMember / RemoveMember / InviteMember / ListInvitations
 admin.GetCredentialScope / ListAuthAuditLog / TransferOwnership
 ```
 
+The admin client needs a builder session or an API key. A scoped token is
+refused on these routes (403 FORBIDDEN): it cannot mint a token, read the
+builder's profile, keys, members or invitations, or create, delete or
+configure a realm. A realm-locked credential mints only for its own realm
+(403 REALM_SCOPE_MISMATCH) and ListRealms returns only that realm.
+
 `UpdateRealmSettings` changes only the fields you set. `RealmSettings.AllowedOrigins`
 lists the browser origins (e.g. `https://app.example.com`) whose pages may call the
 REST API with a token locked to the realm; nil leaves it unchanged, `[]string{}`
