@@ -194,6 +194,8 @@ PlaceOrder/ClosePosition return *arca.OrderHandle (embeds OperationHandle):
 | Exchange state | client.GetExchangeState(ctx, id) |
 | Active asset data | client.GetActiveAssetData(ctx, id, coin, applicationFeeTenthsBps, leverage); MaxBuySize/MaxSellSize include reversing and split as MaxBuyReduceSize + MaxBuyOpenSize (same for sell) — the reduce leg is never refused for balance, the open leg is what buying power gates. Empty on Hyperliquid. |
 | Asset fees | client.GetAssetFees(ctx, id, applicationFeeTenthsBps) |
+
+The asset-fees HTTP response additionally exposes Hyperliquid `baseTakerFeeRate`, `baseMakerFeeRate`, `builderFeeRate`, `verified`, and `asOf`, with market-specific growth/deployer/aligned-quote adjustments. Unknown markets are omitted. ATLAS optionally exposes `tierProgress` (`currentTier`, `weightedVolume14d`, `nextThreshold`, `asOf`, `volumeVerified`); rates remain base estimates. SDK versions predating these additive fields may discard them; consume the HTTP contract when those fields are required.
 | Set leverage | client.UpdateLeverage(ctx, UpdateLeverageOptions{...}) |
 | Add/remove isolated margin | client.UpdateIsolatedMargin(ctx, UpdateIsolatedMarginOptions{...}) |
 | Set margin mode (cross/iso) | client.SetMarginMode(ctx, SetMarginModeOptions{...}) |
