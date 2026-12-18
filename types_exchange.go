@@ -805,6 +805,14 @@ type SimBookLevel struct {
 	Price      string `json:"price"`
 	Size       string `json:"size"`
 	OrderCount int    `json:"orderCount"`
+	// Grouped is true when the level is not one of the venue's exact price
+	// levels but a whole price band from its grouped book, served past the
+	// exact levels so the book reaches far from the mid. Price is the band's
+	// edge farthest from the mid (a bid band's lowest price, an ask band's
+	// highest) and Size / OrderCount estimate what rests in the band beyond
+	// the levels before it. False on exact levels. Treat a grouped level as
+	// depth, not as a single resting order.
+	Grouped bool `json:"grouped,omitempty"`
 }
 
 type SimBookResponse struct {

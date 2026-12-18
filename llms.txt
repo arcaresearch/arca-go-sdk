@@ -207,7 +207,7 @@ The asset-fees HTTP response additionally exposes Hyperliquid `baseTakerFeeRate`
 | TWAP | client.PlaceTwap / CancelTwap / GetTwap / ListTwaps — at most one IOC slice per IntervalSeconds slot; ExecutedSize sums settled fills; SliceCount ≤ ExpectedSliceCount; NextSliceAt = when the next slice is due (nil once not active); 5 failed slices in a row fail it |
 | TWAP limits | client.GetTwapLimits(ctx) / RecommendedIntervalSeconds(ctx, mins) |
 | Market meta | client.GetMarketMeta(ctx) / Market(ctx, id) / ResolveMarkets(ctx, symbol, *opts) / ResolveMarket(ctx, symbol, *opts) / PreloadMarketMeta(ctx) |
-| Mids/tickers/book | client.GetMarketMids / GetMarketTickers / GetOrderBook |
+| Mids/tickers/book | client.GetMarketMids / GetMarketTickers / GetOrderBook (a SimBookLevel with Grouped is a price band from the venue's grouped book past the exact levels, Size an estimate: depth, not one order) |
 | Candles | client.GetCandles(ctx, coin, interval, *GetCandlesOptions) |
 | OI history | client.GetOIHistory(ctx, market, interval, *GetOIHistoryOptions) — OHLC open interest + 24h ntlVlm + mark; intervals 1m/5m/1h/1d |
 | Funding history | client.GetFundingHistory(ctx, market, *GetFundingHistoryOptions) — SETTLED funding observations {T, FundingRate, Premium, S}; no interval (event series); default 7d, max 30d; HIP-3 supported; not predicted (use ticker Funding/NextFundingTime) |
